@@ -17,6 +17,13 @@ import {
   getTimeOutsideVersionError,
   getTimeParamError,
 } from '../../../lib/external-archive/replay';
+import { runWithFetchRecording } from '../../../lib/time-travel/dependency-recorder';
+import {
+  ArchiveDependency,
+  ArchiveNextChange,
+  getArchiveDependencies,
+  getRecordingError,
+} from '../../../lib/external-archive/dependencies';
 
 type Response = {
   contentRaw: Content & { locale: string; originalContentTypeName: string | undefined };
@@ -24,6 +31,9 @@ type Response = {
   versions: VersionReferenceEnriched[];
   // e.g. /aap or /aap/en. Missing for content that is not a page.
   publicPath?: string;
+  // Only with time: the content the version used at that time, and when the next of it changed
+  dependencies?: ArchiveDependency[];
+  nextChange?: ArchiveNextChange | null;
 };
 
 const resolveCurrentContent = (content: Content, locale: string) => {
@@ -125,15 +135,17 @@ export const externalArchiveContentService = (req: Request) => {
   }
 
   // Archived content is rendered from its archived version, without time travel
-  const outsideVersionError =
-    time && !isArchived
-      ? getTimeOutsideVersionError({
-          contentId: content._id,
-          versionId,
-          repoId: getLayersData().localeToRepoIdMap[locale],
-          time,
-        })
-      : undefined;
+  const replayTime = isArchived ? undefined : time;
+  const repoId = getLayersData().localeToRepoIdMap[locale];
+
+  const outsideVersionError = replayTime
+    ? getTimeOutsideVersionError({
+        contentId: content._id,
+        versionId,
+        repoId,
+        time: replayTime,
+      })
+    : undefined;
   if (outsideVersionError) {
     return {
       status: 400,
@@ -144,7 +156,30 @@ export const externalArchiveContentService = (req: Request) => {
     };
   }
 
-  const contentRenderProps = getContentRenderProps(content, locale, versionId, isArchived, time);
+  // With a time, what the render fetches is recorded, so the response can tell what the version used at that
+  // time, and when the next of it changed
+  const renderContent = () => getContentRenderProps(content, locale, versionId, isArchived, time);
+  const { result: contentRenderProps, fetches } = replayTime
+    ? runWithFetchRecording(renderContent)
+    : { result: renderContent(), fetches: [] };
+
+  const recordingError = replayTime
+    ? getRecordingError(fetches, content._id, versionId)
+    : undefined;
+  if (recordingError) {
+    return {
+      status: 500,
+      contentType: 'application/json',
+      body: {
+        msg: recordingError,
+      },
+    };
+  }
+
+  const replay = replayTime
+    ? getArchiveDependencies({ fetches, contentId: content._id, repoId, time: replayTime })
+    : undefined;
+
   const allVersions = getAllVersions(content._id, locale);
   const versionsWithUnpublishedTime = allVersions.map((version) => ({
     ...version,
@@ -173,6 +208,7 @@ export const externalArchiveContentService = (req: Request) => {
       contentRenderProps,
       versions: publishedVersions,
       ...(publicPath ? { publicPath } : {}),
+      ...replay,
     } satisfies Response,
   };
 };
