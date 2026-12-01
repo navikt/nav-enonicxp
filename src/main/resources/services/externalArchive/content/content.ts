@@ -14,6 +14,7 @@ import { getArchivedContent } from '../../../lib/external-archive/get-archived-c
 import {
   getArchivePublicPath,
   getReferenceResolveTime,
+  getTimeOutsideVersionError,
   getTimeParamError,
 } from '../../../lib/external-archive/replay';
 
@@ -119,6 +120,26 @@ export const externalArchiveContentService = (req: Request) => {
       contentType: 'application/json',
       body: {
         msg: `Content not found for ${id}/${locale}/${versionId}`,
+      },
+    };
+  }
+
+  // Archived content is rendered from its archived version, without time travel
+  const outsideVersionError =
+    time && !isArchived
+      ? getTimeOutsideVersionError({
+          contentId: content._id,
+          versionId,
+          repoId: getLayersData().localeToRepoIdMap[locale],
+          time,
+        })
+      : undefined;
+  if (outsideVersionError) {
+    return {
+      status: 400,
+      contentType: 'application/json',
+      body: {
+        msg: outsideVersionError,
       },
     };
   }
