@@ -13,6 +13,7 @@ import { runInContext } from '../context/run-in-context';
 import { logger } from '../utils/logging';
 import { contentLibGetStandard, nodeLibConnectStandard } from './standard-functions';
 import { getTimeTravelContext } from './run-with-time-travel';
+import { recordTimeTravelFetch } from './dependency-recorder';
 import { getContentNodeKey } from '../utils/content-utils';
 import { NAVNO_NODE_ROOT_PATH } from '../constants';
 
@@ -72,6 +73,14 @@ export const hookLibsWithTimeTravel = () => {
             localizedOnly: true,
         });
 
+        // Recorded before the null check: content that was not published yet at this time can be published
+        // later and change the page
+        recordTimeTravelFetch({
+            nodeKey: getContentNodeKey(key),
+            repoId: timeTravelRepoId,
+            version: requestedVersion,
+        });
+
         if (!requestedVersion) {
             return null;
         }
@@ -128,6 +137,13 @@ export const hookLibsWithTimeTravel = () => {
                 branch: timeTravelBranch,
                 unixTime: timeTravelTargetUnixTime,
                 getOldestIfNotFound: nodeKey === timeTravelBaseNodeKey,
+            });
+
+            // Recorded before the null check, as in contentLib.get
+            recordTimeTravelFetch({
+                nodeKey,
+                repoId: timeTravelRepoId,
+                version: requestedVersion,
             });
 
             if (!requestedVersion) {

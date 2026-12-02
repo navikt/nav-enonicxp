@@ -2,6 +2,8 @@ import { Content } from '/lib/xp/content';
 import { contentTypesInSitemap } from '../contenttype-lists';
 import { getPublicPath } from '../paths/public-path';
 import { getUnixTimeFromDateTimeString } from '../utils/datetime-utils';
+import { getContentVersionFromTime } from '../utils/version-utils';
+import { getContentNodeKey } from '../utils/content-utils';
 
 // Helpers for an archive that replays the history in XP: it lists content with nodeList, and gets each version
 // from the content service.
@@ -39,6 +41,43 @@ export const getTimeParamError = (time?: string, versionId?: string): string | u
     // The XP runtime (Nashorn) lacks Number.isNaN, so the global isNaN is used
     if (isNaN(getUnixTimeFromDateTimeString(time))) {
         return `Invalid time specified: ${time}`;
+    }
+
+    return undefined;
+};
+
+// Returns why a version can't be rendered at a time, or undefined when it can.
+//
+// Time travel also picks the version of the content itself: the published version at the time, not the requested
+// version. So the time has to be within the period when the requested version was the published one, from when it
+// was saved until the next published version. A time before the first published version gives the first one.
+// The arguments are the ones the time travel hooks use for the content, so the check matches what is rendered.
+export const getTimeOutsideVersionError = ({
+    contentId,
+    versionId,
+    repoId,
+    time,
+}: {
+    contentId: string;
+    versionId: string;
+    repoId: string;
+    time: string;
+}): string | undefined => {
+    const publishedVersion = getContentVersionFromTime({
+        nodeKey: getContentNodeKey(contentId),
+        unixTime: getUnixTimeFromDateTimeString(time),
+        repoId,
+        branch: 'master',
+        getOldestIfNotFound: true,
+        localizedOnly: true,
+    });
+
+    if (!publishedVersion) {
+        return `Content ${contentId} has no published version to render at ${time}`;
+    }
+
+    if (publishedVersion.versionId !== versionId) {
+        return `Version ${versionId} was not the published version at ${time}, version ${publishedVersion.versionId} was`;
     }
 
     return undefined;
