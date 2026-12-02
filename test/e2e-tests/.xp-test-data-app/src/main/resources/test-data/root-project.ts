@@ -1,19 +1,14 @@
 import * as projectLib from '/lib/xp/project';
 import { APP_DESCRIPTOR, CONTENT_LOCALE_DEFAULT, CONTENT_ROOT_PROJECT_ID } from '@constants';
 
+// XP8 does not create the default project on an empty instance, as XP7 did
 export const initRootProject = () => {
-    projectLib.modifyReadAccess({
-        id: CONTENT_ROOT_PROJECT_ID,
-        readAccess: {
-            public: true,
-        },
-    });
-
     try {
-        projectLib.modify({
+        projectLib.create({
             id: CONTENT_ROOT_PROJECT_ID,
             displayName: 'nav.no',
             language: CONTENT_LOCALE_DEFAULT,
+            publicRead: true,
             siteConfig: [{ applicationKey: APP_DESCRIPTOR }],
         });
     } catch (e: any) {

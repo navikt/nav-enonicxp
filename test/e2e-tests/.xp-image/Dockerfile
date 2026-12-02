@@ -11,6 +11,10 @@ ENV XP_OPTS: -Xms1230M -Xmx1230M -XX:-HeapDumpOnOutOfMemoryError -XX:HeapDumpPat
 EXPOSE 8080 2609 4848
 
 COPY config /enonic-xp/home/config
-COPY setenv.sh /enonic-xp/home/
+
+# The XP 8 image has no app.sh, so apps are installed through the deploy folder
+ADD --chmod=644 https://repo.enonic.com/public/com/enonic/app/contentstudio/6.1.0/contentstudio-6.1.0.jar /enonic-xp/home/deploy/
+ADD --chmod=644 https://repo.enonic.com/public/com/enonic/app/guillotine/9.0.0/guillotine-9.0.0.jar /enonic-xp/home/deploy/
+COPY ${TEST_DATA_JAR} /enonic-xp/home/deploy/
+# Deployed by the test setup when the test data has created the projects navno needs at startup
 COPY ${NAVNO_JAR} /enonic-xp/home/
-COPY ${TEST_DATA_JAR} /enonic-xp/home/

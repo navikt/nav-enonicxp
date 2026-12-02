@@ -12,7 +12,7 @@ export const startXpTestContainer = async (withLogs?: boolean) => {
     container = await new GenericContainer('navno_tests')
         .withReuse()
         .withExposedPorts(8080)
-        .withWaitStrategy(Wait.forLogMessage(/.*Finished running main.*/, 1))
+        .withWaitStrategy(Wait.forLogMessage(/.*Finished creating test projects.*/, 1))
         .withStartupTimeout(120000)
         .start();
 
@@ -26,24 +26,30 @@ export const startXpTestContainer = async (withLogs?: boolean) => {
         logs.on('data', containerLogger);
     }
 
-    console.log('Installing test data...');
+    console.log('Installing navno...');
 
-    const installTestData = container
-        .exec('app.sh add file:///enonic-xp/home/navno-testdata.jar')
+    // Every test suite calls this on the same reused container, so navno is only deployed once
+    const installNavno = container
+        .exec([
+            'sh',
+            '-c',
+            'test -e /enonic-xp/home/deploy/navno.jar || mv /enonic-xp/home/navno.jar /enonic-xp/home/deploy/',
+        ])
         .then((result) => {
-            console.log(`Install test data result: ${result.output}`);
+            console.log(`Install navno result: ${result.output}`);
 
             if (result.exitCode !== 0) {
-                throw Error(`Failed to install test data - exit code ${result.exitCode}`);
+                throw Error(`Failed to install navno - exit code ${result.exitCode}`);
             }
         });
 
+    const finishRunningMain = waitForContainerLogEntry('Finished running main', 120000);
     const finishGeneratingTestData = waitForContainerLogEntry(
         'Finished generating test data',
-        30000
+        120000
     );
 
-    await Promise.all([installTestData, finishGeneratingTestData]);
+    await Promise.all([installNavno, finishRunningMain, finishGeneratingTestData]);
 
     console.log('XP container is ready!');
 

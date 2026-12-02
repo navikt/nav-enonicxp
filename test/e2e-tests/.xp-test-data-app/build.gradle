@@ -1,25 +1,12 @@
 plugins {
-    id 'com.enonic.xp.app' version '3.6.1'
+    id 'com.enonic.xp.app'
     id "com.github.node-gradle.node" version '7.1.0'
-}
-
-// A separate build, so read the XP version from the main app's gradle.properties
-if (!project.hasProperty('xpVersion')) {
-    def rootProperties = new Properties()
-    file('../../../gradle.properties').withInputStream { rootProperties.load(it) }
-    ext.xpVersion = rootProperties.getProperty('xpVersion')
 }
 
 repositories {
     mavenLocal()
     mavenCentral()
     xp.enonicRepo()
-}
-
-app {
-    name = project.appName
-    displayName = 'Nav.no e2e test data'
-    systemVersion = "${xpVersion}"
 }
 
 node {
@@ -29,14 +16,16 @@ node {
 }
 
 dependencies {
-    implementation "com.enonic.xp:core-api:${xpVersion}"
-    implementation "com.enonic.xp:portal-api:${xpVersion}"
-    include "com.enonic.xp:lib-auth:${xpVersion}"
-    include "com.enonic.xp:lib-content:${xpVersion}"
-    include "com.enonic.xp:lib-context:${xpVersion}"
-    include "com.enonic.xp:lib-node:${xpVersion}"
-    include "com.enonic.xp:lib-project:${xpVersion}"
-    include "com.enonic.xp:lib-repo:${xpVersion}"
+    implementation xplibs.api.core
+    implementation xplibs.api.portal
+    include xplibs.auth
+    include xplibs.content
+    include xplibs.context
+    include xplibs.event
+    include xplibs.node
+    include xplibs.project
+    include xplibs.repo
+    include xplibs.task
 }
 
 tasks.register('buildJs', PnpmTask) {

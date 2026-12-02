@@ -9,22 +9,19 @@ import {
     SYSTEM_USER_PRINCIPAL,
 } from '@constants';
 import { runAsAdmin } from '../utils/context';
+import { LAYERS_ANON_USER_PRINCIPAL } from './users';
 import { PublishContentParams } from '/lib/xp/content';
 
 export const languageToLayer: Record<string, CreateProjectParams<Record<string, unknown>>> = {
     en: {
         id: 'navno-engelsk',
         displayName: 'nav.no engelsk',
-        readAccess: {
-            public: false,
-        },
+        publicRead: false,
     },
     nn: {
         id: 'navno-nynorsk',
         displayName: 'nav.no nynorsk',
-        readAccess: {
-            public: false,
-        },
+        publicRead: false,
     },
 };
 
@@ -40,14 +37,14 @@ export const initLayers = () => {
         projectLib.create({
             ...layer,
             language,
-            parent: CONTENT_ROOT_PROJECT_ID,
+            parents: [CONTENT_ROOT_PROJECT_ID],
             siteConfig: [{ applicationKey: APP_DESCRIPTOR }],
             permissions: {
                 owner: [SUPER_USER_PRINCIPAL],
                 author: [],
                 editor: [SYSTEM_USER_PRINCIPAL],
                 contributor: [],
-                viewer: [],
+                viewer: [LAYERS_ANON_USER_PRINCIPAL],
             },
         });
     });
