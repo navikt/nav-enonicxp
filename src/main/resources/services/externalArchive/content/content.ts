@@ -15,6 +15,7 @@ import {
   getArchivePublicPath,
   getReferenceResolveTime,
   getTimeParamError,
+  withCommittedTime,
 } from '../../../lib/external-archive/replay';
 
 type Response = {
@@ -134,7 +135,10 @@ export const externalArchiveContentService = (req: Request) => {
     allVersions
   );
 
-  const publishedVersions = getVersionsForExternalArchive(versionsWithUnpublishedTime);
+  // The time of the commit is added last, so it is only looked up for the versions that are listed
+  const publishedVersions = withCommittedTime(
+    getVersionsForExternalArchive(versionsWithUnpublishedTime)
+  );
   const originalContentTypeName = getOriginalContentTypeName(content, publishedVersions);
   // The path of this version, so it is the URL the page had then, also if it has moved since
   const publicPath = getArchivePublicPath(content, locale);

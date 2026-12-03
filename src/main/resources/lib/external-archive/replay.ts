@@ -1,7 +1,11 @@
 import { Content } from '/lib/xp/content';
+import { NodeVersion } from '/lib/xp/node';
 import { contentTypesInSitemap } from '../contenttype-lists';
+import { getLayersData } from '../localization/layers-data';
 import { getPublicPath } from '../paths/public-path';
+import { getRepoConnection } from '../repos/repo-utils';
 import { getUnixTimeFromDateTimeString } from '../utils/datetime-utils';
+import { logger } from '../utils/logging';
 
 // Helpers for an archive that replays the history in XP: it lists content with nodeList, and gets each version
 // from the content service.
@@ -43,3 +47,54 @@ export const getTimeParamError = (time?: string, versionId?: string): string | u
 
     return undefined;
 };
+
+// A version, and the locale of the layer it is in. A version from before the layers migration is in another
+// layer than the content is in now.
+type VersionInLayer = NodeVersion & { locale: string };
+
+// Returns when a version was committed, or undefined when it has no commit or the commit can't be read.
+const getCommittedTime = ({
+    commitId,
+    versionId,
+    nodeId,
+    locale,
+}: VersionInLayer): string | undefined => {
+    if (!commitId) {
+        return undefined;
+    }
+
+    try {
+        const repo = getRepoConnection({
+            repoId: getLayersData().localeToRepoIdMap[locale],
+            branch: 'draft',
+            asAdmin: true,
+        });
+
+        return repo.getCommit({ id: commitId })?.timestamp;
+    } catch (e) {
+        // The versions are still listed, without this time
+        logger.error(
+            `Failed to get commit ${commitId} of version ${versionId} of ${nodeId} in ${locale}: ${e}`
+        );
+        return undefined;
+    }
+};
+
+// Returns the versions with the time each one was committed, as committedTime.
+//
+// A publish commits the versions it pushes to master, so the time of the commit is the time of the publish.
+// The timestamp of a version is the time it was saved. Content that is online gets no new version when an edit
+// of it is published: the version that was saved is pushed as it is. For a version that was saved on a Monday
+// and published on the Tuesday, timestamp is the Monday and committedTime is the Tuesday.
+//
+// A version that was scheduled is committed when it is scheduled, and is public from its publishFromTime. An
+// archive that dates a version by when visitors got it uses the later of committedTime and publishFromTime.
+//
+// This is one lookup for each version, so it is only done for the versions that the content service lists.
+export const withCommittedTime = <Version extends VersionInLayer>(
+    versions: Version[]
+): (Version & { committedTime?: string })[] =>
+    versions.map((version) => {
+        const committedTime = getCommittedTime(version);
+        return committedTime ? { ...version, committedTime } : version;
+    });
