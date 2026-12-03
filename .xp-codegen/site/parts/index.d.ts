@@ -21,7 +21,6 @@ export type FrontpageShortcuts = import("./frontpage-shortcuts").FrontpageShortc
 export type HtmlArea = import("./html-area").HtmlArea;
 export type LinkLists = import("./link-lists").LinkLists;
 export type LinkPanels = import("./link-panels").LinkPanels;
-export type LoggedinCard = import("./loggedin-card").LoggedinCard;
 export type MainArticle = import("./main-article").MainArticle;
 export type MainArticleLinkedList = import("./main-article-linked-list").MainArticleLinkedList;
 export type MainPanels = import("./main-panels").MainPanels;
@@ -70,7 +69,6 @@ declare global {
     "no.nav.navno:html-area": HtmlArea;
     "no.nav.navno:link-lists": LinkLists;
     "no.nav.navno:link-panels": LinkPanels;
-    "no.nav.navno:loggedin-card": LoggedinCard;
     "no.nav.navno:main-article": MainArticle;
     "no.nav.navno:main-article-linked-list": MainArticleLinkedList;
     "no.nav.navno:main-panels": MainPanels;
