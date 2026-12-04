@@ -11,7 +11,6 @@
 #import "./parts/partDynamicNewsList.graphql"
 #import "./parts/partFiltersMenu.graphql"
 #import "./parts/partFormDetails.graphql"
-#import "./parts/partLoggedinCard.graphql"
 #import "./parts/partFrontpageContact.graphql"
 #import "./parts/partFrontpageCurrentTopics.graphql"
 #import "./parts/partFrontpageShortcuts.graphql"
@@ -85,9 +84,7 @@ fragment partComponents on PartComponentData {
                 html_area {
                     ...partComponentHtmlArea
                 }
-                loggedin_card {
-                    ...partComponentLoggedinCard
-                }
+
                 page_header {
                     ...partComponentPageHeader
                 }
