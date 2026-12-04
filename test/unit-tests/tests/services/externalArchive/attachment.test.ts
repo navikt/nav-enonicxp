@@ -26,6 +26,8 @@ Object.defineProperty(globalThis, '__', {
     writable: true,
 });
 
+const tomorrow = () => new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
 afterAll(() => {
     delete (globalThis as { __?: unknown }).__;
 });
@@ -43,6 +45,7 @@ const addVersion = (versionId: string, publishFrom: string) => {
 };
 
 addVersion('published', '2024-03-01T10:00:00Z');
+addVersion('scheduled', tomorrow());
 
 const getAttachment = (versionId: string) =>
     externalArchiveAttachmentService({
@@ -90,5 +93,13 @@ describe('externalArchiveAttachmentService', () => {
         expect(response.body).toEqual({
             msg: 'Failed to fetch binary from statistikk/no/published',
         });
+    });
+
+    test('returns 404 for a version scheduled for publishing, without reading the file', () => {
+        const response = getAttachment('scheduled');
+
+        expect(response.status).toBe(404);
+        expect(readBinary).not.toHaveBeenCalled();
+        expect(getBinary).not.toHaveBeenCalled();
     });
 });
