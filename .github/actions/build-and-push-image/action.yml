@@ -1,4 +1,5 @@
 name: Build, test and push image
+description: Build, test and push Docker image for navno
 
 inputs:
   xpEnv:
@@ -40,7 +41,7 @@ runs:
       uses: nais/docker-build-push@v0
       id: docker-push
       with:
-        team: personbruker
+        team: navno
         project_id: ${{ inputs.NAIS_MANAGEMENT_PROJECT_ID }}
         identity_provider: ${{ inputs.NAIS_WORKLOAD_IDENTITY_PROVIDER }}
         docker_context: .nais-deploy-job
