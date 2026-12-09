@@ -7,7 +7,7 @@ import { runInContext } from '../context/run-in-context';
 const OFFICE_FETCH_TASK_NAME = 'no.nav.navno:update-office';
 const CRON_SCHEDULE = app.config.env === 'localhost' ? '*/10 * * * *' : '* * * * *';
 
-const MAX_FAILURE_COUNT_BEFORE_CRITICAL = 10;
+const MAX_FAILURE_COUNT_BEFORE_CRITICAL = 5;
 
 let consecutiveFetchFailureCount = 0;
 
@@ -16,7 +16,7 @@ export const runOfficeFetchTask = () => {
 
     if (!offices) {
         consecutiveFetchFailureCount++;
-        if (consecutiveFetchFailureCount % MAX_FAILURE_COUNT_BEFORE_CRITICAL === 0) {
+        if (consecutiveFetchFailureCount >= MAX_FAILURE_COUNT_BEFORE_CRITICAL) {
             logger.critical(
                 `Failed to fetch office data from norg2 on the last ${consecutiveFetchFailureCount} attempts!`
             );

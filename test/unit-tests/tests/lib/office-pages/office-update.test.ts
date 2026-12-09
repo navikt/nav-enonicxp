@@ -7,6 +7,12 @@ import {
 } from '@navno-app/lib/office-pages/office-update';
 import { OfficeRawNORGData } from '@navno-app/lib/office-pages/office-raw-norg-data';
 import { OfficeTypes } from '@navno-app/lib/office-pages/types';
+import { runOfficeFetchTask } from '@navno-app/lib/office-pages/office-tasks';
+import { logger } from '@navno-app/lib/utils/logging';
+
+jest.mock('@navno-app/lib/scheduling/schedule-job', () => ({
+    createOrUpdateSchedule: jest.fn(),
+}));
 
 jest.mock('/lib/http-client', () => ({
     request: jest.fn(),
@@ -72,6 +78,84 @@ describe('Office update', () => {
         jest.clearAllMocks();
         contentMock.publish.mockReturnValue({ failedContents: [] } as never);
         contentMock.getOutboundDependencies.mockReturnValue([] as never);
+    });
+
+    describe('scheduled fetch failures', () => {
+        beforeEach(() => {
+            requestMock.mockReturnValue(httpResponse('[]'));
+            contentMock.getChildren.mockReturnValue({ hits: [] } as never);
+            runOfficeFetchTask();
+            jest.clearAllMocks();
+            jest.spyOn(logger, 'warning').mockImplementation(() => {});
+            jest.spyOn(logger, 'error').mockImplementation(() => {});
+            jest.spyOn(logger, 'critical').mockImplementation(() => {});
+        });
+
+        afterEach(() => {
+            jest.restoreAllMocks();
+            requestMock.mockReset();
+        });
+
+        test.each(['HTTP error', 'request exception'])(
+            'reports a critical error on every consecutive %s from the fifth attempt',
+            (failure) => {
+                if (failure === 'HTTP error') {
+                    requestMock.mockReturnValue({
+                        status: 503,
+                        message: 'Service unavailable',
+                    } as ReturnType<typeof request>);
+                } else {
+                    requestMock.mockImplementation(() => {
+                        throw new Error('Connection timed out');
+                    });
+                }
+
+                for (let attempt = 1; attempt <= 10; attempt++) {
+                    expect(runOfficeFetchTask()).toBeNull();
+                    expect(logger.critical).toHaveBeenCalledTimes(Math.max(0, attempt - 4));
+                    expect(logger.error).not.toHaveBeenCalled();
+                }
+
+                expect(logger.warning).toHaveBeenCalled();
+                expect(logger.critical).toHaveBeenNthCalledWith(
+                    1,
+                    'Failed to fetch office data from norg2 on the last 5 attempts!'
+                );
+                expect(logger.critical).toHaveBeenNthCalledWith(
+                    2,
+                    'Failed to fetch office data from norg2 on the last 6 attempts!'
+                );
+                expect(contentMock.getChildren).not.toHaveBeenCalled();
+            }
+        );
+
+        test('resets the failure count after a successful fetch', () => {
+            requestMock.mockReturnValue({ status: 503 } as ReturnType<typeof request>);
+            for (let attempt = 0; attempt < 4; attempt++) {
+                runOfficeFetchTask();
+            }
+
+            requestMock.mockReturnValue(httpResponse('[]'));
+            expect(runOfficeFetchTask()).toEqual({
+                fetchedFromNorg: 0,
+                created: 0,
+                updated: 0,
+                deleted: 0,
+                publishFailed: 0,
+            });
+
+            requestMock.mockReturnValue({ status: 503 } as ReturnType<typeof request>);
+            for (let attempt = 0; attempt < 4; attempt++) {
+                runOfficeFetchTask();
+            }
+            expect(logger.critical).not.toHaveBeenCalled();
+
+            runOfficeFetchTask();
+            expect(logger.critical).toHaveBeenCalledTimes(1);
+            expect(logger.critical).toHaveBeenCalledWith(
+                'Failed to fetch office data from norg2 on the last 5 attempts!'
+            );
+        });
     });
 
     test('preserves editorial fields when merging imported office data', () => {

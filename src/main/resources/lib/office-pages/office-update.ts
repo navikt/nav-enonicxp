@@ -30,10 +30,7 @@ type OfficeNorgData = Omit<BaseOfficeNorgData, 'beliggenhet'> & {
     beliggenhet?: OfficeLocation;
 };
 type ImportedOfficeType = Exclude<OfficeNorgData['type'], 'REDAKSJONELT'>;
-type ImportedOfficeNorgData = Omit<
-    OfficeNorgData,
-    'enhetNr' | 'navn' | 'type' | 'beliggenhet'
-> & {
+type ImportedOfficeNorgData = Omit<OfficeNorgData, 'enhetNr' | 'navn' | 'type' | 'beliggenhet'> & {
     enhetNr: string;
     navn: string;
     type: ImportedOfficeType;
@@ -104,7 +101,7 @@ const norgRequest = <T>(requestConfig: HttpRequestParams): T[] | null => {
     if (response.status === 200 && response.body) {
         return parseJsonToArray(response.body);
     } else {
-        logger.error(
+        logger.warning(
             `OfficeImporting: Bad response from norg2: ${response.status} - ${response.message}, ${requestConfig.url}`
         );
         return null;
@@ -179,7 +176,7 @@ export const fetchAllOfficeDataFromNorg = () => {
         });
 
         if (!officeOverview) {
-            logger.error(
+            logger.warning(
                 `OfficeImporting: Bad response from norg2 from /enhet-endpoint (officeOverview)`
             );
             return null;
@@ -214,7 +211,7 @@ export const fetchAllOfficeDataFromNorg = () => {
         });
 
         if (!norgOffices || !officeBranches) {
-            logger.error(`OfficeImporting: Could not fetch offices or branch from norg2`);
+            logger.warning(`OfficeImporting: Could not fetch offices or branch from norg2`);
             return;
         }
 
@@ -226,7 +223,7 @@ export const fetchAllOfficeDataFromNorg = () => {
 
         return [...adaptedOffices, ...adaptedOfficeBranches];
     } catch (e) {
-        logger.error(`OfficeImporting: Exception from norg2 request: ${e}.`);
+        logger.warning(`OfficeImporting: Exception from norg2 request: ${e}.`);
         return null;
     }
 };
