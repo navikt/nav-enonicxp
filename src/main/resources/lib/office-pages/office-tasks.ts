@@ -7,7 +7,7 @@ import { runInContext } from '../context/run-in-context';
 const OFFICE_FETCH_TASK_NAME = 'no.nav.navno:update-office';
 const CRON_SCHEDULE = app.config.env === 'localhost' ? '*/10 * * * *' : '* * * * *';
 
-const MAX_FAILURE_COUNT_BEFORE_CRITICAL = 5;
+const MAX_FAILURE_COUNT_BEFORE_CRITICAL = 10;
 
 let consecutiveFetchFailureCount = 0;
 
