@@ -19,13 +19,19 @@ import { queryAllLayersToRepoIdBuckets } from '../../lib/localization/layers-rep
 
 const cache = cacheLib.newCache({ size: 2, expire: 600 });
 
-// Limited selection of content types for testing purposes
-// (we don't want to build all 17000+ pages on every deploy while testing :)
+// Limited selection of content types for testing purposes.
+// We don't want to build all 17000+ pages on every deploy while testing,
+// but we still need the most common ones for a realistic test scenario
 const testContentTypes: ContentDescriptor[] = [
     'no.nav.navno:front-page',
     'no.nav.navno:area-page',
     'no.nav.navno:content-page-with-sidemenus',
     'no.nav.navno:situation-page',
+    'no.nav.navno:guide-page',
+    'no.nav.navno:office-page',
+    'no.nav.navno:main-article',
+    'no.nav.navno:oversikt',
+    'no.nav.navno:themed-article-page',
 ];
 
 const ONE_YEAR_MS = 1000 * 3600 * 24 * 365;
