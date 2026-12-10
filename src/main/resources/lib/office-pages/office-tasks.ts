@@ -16,7 +16,7 @@ export const runOfficeFetchTask = () => {
 
     if (!offices) {
         consecutiveFetchFailureCount++;
-        if (consecutiveFetchFailureCount % MAX_FAILURE_COUNT_BEFORE_CRITICAL === 0) {
+        if (consecutiveFetchFailureCount >= MAX_FAILURE_COUNT_BEFORE_CRITICAL) {
             logger.critical(
                 `Failed to fetch office data from norg2 on the last ${consecutiveFetchFailureCount} attempts!`
             );
