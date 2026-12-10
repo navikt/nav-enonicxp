@@ -97,7 +97,7 @@ describe('Office update', () => {
         });
 
         test.each(['HTTP error', 'request exception'])(
-            'reports a critical error on every consecutive %s from the fifth attempt',
+            'reports a critical error on every consecutive %s from the tenth attempt',
             (failure) => {
                 if (failure === 'HTTP error') {
                     requestMock.mockReturnValue({
@@ -110,20 +110,20 @@ describe('Office update', () => {
                     });
                 }
 
-                for (let attempt = 1; attempt <= 10; attempt++) {
+                for (let attempt = 1; attempt <= 11; attempt++) {
                     expect(runOfficeFetchTask()).toBeNull();
-                    expect(logger.critical).toHaveBeenCalledTimes(Math.max(0, attempt - 4));
+                    expect(logger.critical).toHaveBeenCalledTimes(Math.max(0, attempt - 9));
                     expect(logger.error).not.toHaveBeenCalled();
                 }
 
                 expect(logger.warning).toHaveBeenCalled();
                 expect(logger.critical).toHaveBeenNthCalledWith(
                     1,
-                    'Failed to fetch office data from norg2 on the last 5 attempts!'
+                    'Failed to fetch office data from norg2 on the last 10 attempts!'
                 );
                 expect(logger.critical).toHaveBeenNthCalledWith(
                     2,
-                    'Failed to fetch office data from norg2 on the last 6 attempts!'
+                    'Failed to fetch office data from norg2 on the last 11 attempts!'
                 );
                 expect(contentMock.getChildren).not.toHaveBeenCalled();
             }
@@ -131,7 +131,7 @@ describe('Office update', () => {
 
         test('resets the failure count after a successful fetch', () => {
             requestMock.mockReturnValue({ status: 503 } as ReturnType<typeof request>);
-            for (let attempt = 0; attempt < 4; attempt++) {
+            for (let attempt = 0; attempt < 9; attempt++) {
                 runOfficeFetchTask();
             }
 
@@ -145,7 +145,7 @@ describe('Office update', () => {
             });
 
             requestMock.mockReturnValue({ status: 503 } as ReturnType<typeof request>);
-            for (let attempt = 0; attempt < 4; attempt++) {
+            for (let attempt = 0; attempt < 9; attempt++) {
                 runOfficeFetchTask();
             }
             expect(logger.critical).not.toHaveBeenCalled();
@@ -153,7 +153,7 @@ describe('Office update', () => {
             runOfficeFetchTask();
             expect(logger.critical).toHaveBeenCalledTimes(1);
             expect(logger.critical).toHaveBeenCalledWith(
-                'Failed to fetch office data from norg2 on the last 5 attempts!'
+                'Failed to fetch office data from norg2 on the last 10 attempts!'
             );
         });
     });
