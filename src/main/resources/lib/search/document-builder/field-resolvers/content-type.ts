@@ -8,6 +8,7 @@ export type SearchDocumentContentType =
     | 'tabell'
     | 'skjema'
     | 'produktside'
+    | 'mellomsteg'
     | 'temaside'
     | 'guide'
     | 'aktuelt'
@@ -30,6 +31,7 @@ const xpContentTypeToSearchContentType: {
     'no.nav.navno:office-page': 'kontor',
     'no.nav.navno:large-table': 'tabell',
     'no.nav.navno:form-details': 'skjema',
+    'no.nav.navno:form-intermediate-step': 'mellomsteg',
     'no.nav.navno:content-page-with-sidemenus': 'produktside',
     'no.nav.navno:themed-article-page': 'temaside',
     'no.nav.navno:guide-page': 'guide',
