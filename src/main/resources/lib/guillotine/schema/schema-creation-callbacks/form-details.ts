@@ -16,7 +16,7 @@ const extractFormNumbersFromSteps = (steps: FormIntermediateStepData['steps']): 
 
         const { nextStep } = step;
 
-        if (nextStep._selected === 'external' && nextStep.external.formNumber) {
+        if (nextStep._selected === 'external' && nextStep.external?.formNumber) {
             numbers.push(nextStep.external.formNumber);
         } else if (nextStep._selected === 'next' && nextStep.next && nextStep.next.steps) {
             const nestedNumbers = extractFormNumbersFromSteps(nextStep.next.steps);
@@ -47,15 +47,22 @@ const getFormNumbersFromVariations = (formType: FormDetails['formType']) => {
 
         const subFormNumbers: string[] = [];
         forceArray(selectedVariation.variations).forEach((variationItem) => {
-            if (variationItem.link._selected === 'external') {
-                if (variationItem.link.external.formNumber) {
-                    subFormNumbers.push(variationItem.link.external.formNumber);
+            // Versions saved before May 2023 have the old data model, with a plain `url` field and no `link`.
+            // Those are still resolved when an older version is requested, e.g. by the CMS archive replay.
+            const { link } = variationItem;
+            if (!link) {
+                return;
+            }
+
+            if (link._selected === 'external') {
+                if (link.external?.formNumber) {
+                    subFormNumbers.push(link.external.formNumber);
                 }
             }
 
-            if (variationItem.link._selected === 'internal') {
+            if (link._selected === 'internal' && link.internal?.target) {
                 const intermediateStep = contentLib.get({
-                    key: variationItem.link.internal.target,
+                    key: link.internal.target,
                 });
 
                 if (intermediateStep && intermediateStep.data) {

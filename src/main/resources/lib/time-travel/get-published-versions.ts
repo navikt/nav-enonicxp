@@ -15,6 +15,9 @@ export type VersionReferenceEnriched = NodeVersion & {
     excludeFromExternalArchive?: boolean;
     archivedTime?: string;
     publishFromTime?: string;
+    // When the version was committed, which a publish does when it pushes the version to master. The content
+    // service of the external archive adds it, see withCommittedTime.
+    committedTime?: string;
 } & Pick<Content, 'displayName' | 'modifiedTime' | 'type'>;
 
 // Due to a previously existing bug, content types with a custom editor has not always set its
