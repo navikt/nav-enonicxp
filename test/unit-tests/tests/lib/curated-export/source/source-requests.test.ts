@@ -4,6 +4,8 @@ const readTypedNode = jest.fn();
 const readTypedBinary = jest.fn();
 const getRepository = jest.fn();
 const getRepositoryBinary = jest.fn();
+// The Java bean that the external archive's attachment service reads the file of a version with
+const readVersionBinary = jest.fn();
 
 jest.mock('@navno-app/lib/curated-export/source/node-reader', () => ({
     getCuratedSourceNode: readTypedNode,
@@ -28,6 +30,16 @@ import {
 } from '@navno-app/lib/curated-export/source/source-requests';
 import { externalArchiveAttachmentService } from '@navno-app/services/externalArchive/attachment/attachment';
 import * as authLib from '/lib/xp/auth';
+
+Object.defineProperty(globalThis, '__', {
+    value: { newBean: () => ({ readBinary: readVersionBinary }) },
+    configurable: true,
+    writable: true,
+});
+
+afterAll(() => {
+    delete (globalThis as { __?: unknown }).__;
+});
 
 const request = (params: Record<string, string>) => ({ params }) as never;
 const responseBody = (response: ReturnType<typeof get>) => JSON.parse(response.body as string);
@@ -246,7 +258,7 @@ describe('curated export source', () => {
     });
 
     it('preserves the external archive single-attachment contract after widening node types', () => {
-        getBinary.mockReturnValue({ stream: 'document.pdf' });
+        readVersionBinary.mockReturnValue({ stream: 'document.pdf' });
         expect(
             externalArchiveAttachmentService(
                 request({
@@ -260,6 +272,7 @@ describe('curated export source', () => {
             body: { stream: 'document.pdf' },
             headers: { 'Content-Disposition': 'attachment; filename="document.pdf"' },
         });
+        expect(readVersionBinary).toHaveBeenCalledWith('content-id', 'version-id', 'document.pdf');
     });
 
     it('does not pass an undefined binary reference from an unsupported archive attachment array', () => {
@@ -278,7 +291,7 @@ describe('curated export source', () => {
                 })
             ).status
         ).toBe(404);
-        expect(getBinary).not.toHaveBeenCalled();
+        expect(readVersionBinary).not.toHaveBeenCalled();
     });
 
     it('rejects repositories outside the curated project set', () => {
