@@ -331,8 +331,8 @@ catalogs:
       specifier: 5.5.6
       version: 5.5.6
     graphql:
-      specifier: 16.14.2
-      version: 16.14.2
+      specifier: 17.1.0
+      version: 17.1.0
     html-entities:
       specifier: 2.5.2
       version: 2.5.2
@@ -364,7 +364,7 @@ importers:
     devDependencies:
       '@anders-nom/babel-plugin-import-graphql-string':
         specifier: 'catalog:'
-        version: 2.8.1-12(graphql@16.14.2)
+        version: 2.8.1-12(graphql@17.1.0)
       '@babel/cli':
         specifier: 'catalog:'
         version: 7.29.7(@babel/core@7.29.7(supports-color@8.1.1))
@@ -493,7 +493,7 @@ importers:
         version: 5.5.6(eslint-config-prettier@10.1.8(eslint@10.8.0(supports-color@8.1.1)))(eslint@10.8.0(supports-color@8.1.1))(prettier@3.9.6)
       graphql:
         specifier: 'catalog:'
-        version: 16.14.2
+        version: 17.1.0
       html-entities:
         specifier: 'catalog:'
         version: 2.5.2
@@ -1368,6 +1368,7 @@ packages:
 
   '@item-enonic-types/lib-cache@2.2.1':
     resolution: {integrity: sha512-mTko5xeMTdXYROqqRa3kil4mH4KlFfcmw6FNPIwfCk92dyNVvUY4Gixz3HdynBdKxkAr+g+iM+7bO3wisUykjA==}
+    deprecated: 'Deprecated: use the official @enonic-types/lib-cache instead'
 
   '@item-enonic-types/lib-graphql-playground@0.0.1':
     resolution: {integrity: sha512-efJ4GJsFC00SBhOKYdxlLHcAeF+9VJiEtMjGzNekaN5k7v9rIdIy92f2eEHj/Ify4nlprVAcMg8urG2VuMjrCQ==}
@@ -1387,6 +1388,7 @@ packages:
 
   '@item-enonic-types/lib-thymeleaf@2.1.0':
     resolution: {integrity: sha512-xAjrZ1aSJh1Ps8xrbFrLdQF8IpYEWY7WUG084Fk/wJcONGHX1YXtjiF1XKtnY0b8wx2zWC2ikGiE0Jr6DiVwfQ==}
+    deprecated: 'Deprecated: use the official @enonic-types/lib-thymeleaf instead'
 
   '@jest/console@29.7.0':
     resolution: {integrity: sha512-5Ni4CU7XHQi32IJ398EEP4RrB8eV09sXP2ROqD4bksHrnTree52PsxvX8tpL8LvTZ3pFzXyPbNQReSN41CAhOg==}
@@ -3230,9 +3232,9 @@ packages:
   graceful-fs@4.2.11:
     resolution: {integrity: sha512-RbJ5/jmFcNNCcDV5o9eTnBLJ/HszWV0P73bc+Ff4nS/rJj+YaS6IGyiOL0VoBYX+l1Wrl3k63h/KrH+nhJ0XvQ==}
 
-  graphql@16.14.2:
-    resolution: {integrity: sha512-Chq1s4CY7jmh8gO2qvLIJyfCDIN+EHLFW/9iShnp1z8FjBQMoodWP1kDC36VAMXXIvAjj4ARa7ntfAV2BrjsbA==}
-    engines: {node: ^12.22.0 || ^14.16.0 || ^16.0.0 || >=17.0.0}
+  graphql@17.1.0:
+    resolution: {integrity: sha512-JKCOa7rSQNrket/JFhuua86hljUO+IIpyUHfKxlKD6FEfbrLX8jc1FDrA0KPKI+s8OspBCF/5npYccAICHXPpQ==}
+    engines: {node: ^22.0.0 || ^24.0.0 || >=26.0.0}
 
   handlebars@4.7.10:
     resolution: {integrity: sha512-P5VJMVM7qgBn6vjXMw8WG9uVI+ncf2pi72j4de4yz5ZULLj2RGqLYaKOYGsgyrViQ0tePOVlN1tDCCXXtFqXKg==}
@@ -4947,9 +4949,9 @@ packages:
 
 snapshots:
 
-  '@anders-nom/babel-plugin-import-graphql-string@2.8.1-12(graphql@16.14.2)':
+  '@anders-nom/babel-plugin-import-graphql-string@2.8.1-12(graphql@17.1.0)':
     dependencies:
-      graphql: 16.14.2
+      graphql: 17.1.0
 
   '@babel/cli@7.29.7(@babel/core@7.29.7(supports-color@8.1.1))':
     dependencies:
@@ -8178,7 +8180,7 @@ snapshots:
 
   graceful-fs@4.2.11: {}
 
-  graphql@16.14.2: {}
+  graphql@17.1.0: {}
 
   handlebars@4.7.10:
     dependencies:
