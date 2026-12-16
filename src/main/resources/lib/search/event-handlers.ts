@@ -2,6 +2,7 @@ import * as eventLib from '/lib/xp/event';
 import * as taskLib from '/lib/xp/task';
 import { CONTENT_ROOT_PATH } from '/lib/xp/content';
 import { logger } from '../utils/logging';
+import { customListenerType } from '../utils/events';
 import { CONTENT_ROOT_REPO_ID } from '../constants';
 import { getLayersData } from '../localization/layers-data';
 import { getExternalSearchConfig, revalidateExternalSearchConfigCache } from './config';
@@ -11,6 +12,23 @@ import { isMainDatanode } from '../cluster-utils/main-datanode';
 import { updateSearchMetatagsPressNews } from './document-builder/field-resolvers/metatags';
 
 let isActive = false;
+
+// XP7: the pause is only used by the XP 8 fix job (lib/xp8-migration). Remove it with the job.
+const PAUSE_EVENT = 'pauseExternalSearchUpdates';
+
+// A time limit rather than a flag, so a job which crashes cannot leave the updates paused
+let pausedUntil = 0;
+
+// For batch jobs which push content without changing what is indexed
+export const pauseExternalSearchUpdates = (pauseMs: number) => {
+    pausedUntil = Date.now() + pauseMs;
+    eventLib.send({ type: PAUSE_EVENT, distributed: true, data: { pausedUntil } });
+};
+
+export const resumeExternalSearchUpdates = () => {
+    pausedUntil = 0;
+    eventLib.send({ type: PAUSE_EVENT, distributed: true, data: { pausedUntil } });
+};
 
 const runSearchDocumentUpdateTask = (contentId: string, repoId: string) => {
     taskLib.executeFunction({
@@ -41,9 +59,21 @@ export const activateExternalSearchIndexEventHandlers = () => {
     revalidateExternalSearchConfigCache();
     updateSearchMetatagsPressNews();
 
+    eventLib.listener<{ pausedUntil: number }>({
+        type: customListenerType(PAUSE_EVENT),
+        localOnly: false,
+        callback: (event) => {
+            pausedUntil = event.data.pausedUntil;
+        },
+    });
+
     eventLib.listener({
         type: '(node.pushed|node.deleted)',
         callback: (event) => {
+            if (Date.now() < pausedUntil) {
+                return;
+            }
+
             const searchConfig = getExternalSearchConfig();
             if (!searchConfig) {
                 logger.critical(`No search config found - could not run event handler!`);

@@ -2,6 +2,7 @@ import { Request } from '@enonic-types/core';
 import * as taskLib from '/lib/xp/task';
 import * as authLib from '/lib/xp/auth';
 import { TaskInfo } from '@enonic-types/lib-task';
+import type { UserKey } from '/lib/xp/auditlog';
 import thymeleafLib from '/lib/thymeleaf';
 import { runOfficeFetchTask } from '../lib/office-pages/office-tasks';
 import { runInContext } from '../lib/context/run-in-context';
@@ -25,6 +26,7 @@ import {
     storeJobResult,
 } from '../lib/jobs/job-results';
 import { getScheduleDescription } from '../lib/scheduling/schedule-description';
+import { fixXp8SaveBlockers } from '../lib/xp8-migration/run-save-blocker-fixes';
 
 type Action = {
     description: string;
@@ -32,8 +34,14 @@ type Action = {
     relatedTasks?: string[];
     // Name of the scheduler job which runs this job automatically
     scheduleName?: string;
+    // XP7: only used by the XP 8 fix job. Remove with it, unless another job needs a confirmation step.
+    // Asks for confirmation before the job starts, optionally showing the last result of another job
+    confirmation?: { text: string; showResultOf?: string };
 } & (
     | { callback: () => any }
+    // XP7: only used by the XP 8 fix job. Remove with it.
+    // For jobs which record the user in the audit log
+    | { callbackWithUser: (userKey?: UserKey) => any }
     // For jobs which store their own result, from a task in relatedTasks
     | { startJob: (startedBy: string) => void }
 );
@@ -124,6 +132,20 @@ const validActions: ActionsMap = {
         relatedTasks: ['no.nav.navno:archive-old-news'],
         scheduleName: 'archive-old-news',
     },
+    // XP7: both xp8SaveBlockers actions. Remove after the XP 8 upgrade.
+    xp8SaveBlockersDryRun: {
+        description: 'XP 8: prøvekjør retting av innhold XP 8 ikke kan lagre',
+        callbackWithUser: (userKey) => fixXp8SaveBlockers({ dryRun: true, userKey }),
+    },
+    xp8SaveBlockersFix: {
+        description:
+            'XP 8: rett innhold XP 8 ikke kan lagre (publiserer rettingen der utkastet var likt publisert versjon)',
+        confirmation: {
+            text: 'Jobben endrer innhold i alle repoer og kan ta flere timer. Kjør den utenfor arbeidstid. Cache-invalidering utsettes og søkeoppdatering pauses til jobben er ferdig; til slutt tømmes hele frontend-cachen.',
+            showResultOf: 'xp8SaveBlockersDryRun',
+        },
+        callbackWithUser: (userKey) => fixXp8SaveBlockers({ dryRun: false, userKey }),
+    },
     ...(!!URLS.SEARCH_API_URL && {
         updateAllSearchNodesExternal: {
             description: 'Oppdater alle dokumenter for eksternt søk',
@@ -147,6 +169,14 @@ const validActions: ActionsMap = {
 
 type Params = {
     cmd: keyof typeof validActions;
+    confirm?: string;
+};
+
+type ConfirmationModel = {
+    cmd: string;
+    description: string;
+    text: string;
+    result: ReturnType<typeof getLastResultModel> | null;
 };
 
 const accessDeniedResponse = {
@@ -227,7 +257,7 @@ const getUnrecordedScheduledRun = (lastRun?: string, lastResultStartedAt?: strin
     return lastRun;
 };
 
-const renderWebapp = (runningCmd?: string, message?: string) => {
+const renderWebapp = (runningCmd?: string, message?: string, confirmation?: ConfirmationModel) => {
     const { selectedJobs: obsoleteJobs } = runInContext({ asAdmin: true }, () =>
         manageScheduledJobs({ operation: 'list-obsolete' })
     );
@@ -257,6 +287,7 @@ const renderWebapp = (runningCmd?: string, message?: string) => {
         obsoleteJobs,
         hasObsoleteJobs: obsoleteJobs.length > 0,
         message,
+        confirmation,
     };
 
     return {
@@ -279,12 +310,26 @@ export const get = (req: Request) => {
         return accessDeniedResponse;
     }
 
-    const { cmd } = req.params as Params;
+    const { cmd, confirm } = req.params as Params;
 
     const actionToRun = validActions[cmd];
 
     if (actionToRun && isActionRunning(actionToRun)) {
         return renderWebapp(undefined, `Jobben kjører allerede: ${actionToRun.description}`);
+    }
+
+    if (actionToRun?.confirmation && confirm !== 'true') {
+        const { text, showResultOf } = actionToRun.confirmation;
+        const resultAction = showResultOf ? validActions[showResultOf] : undefined;
+        return renderWebapp(undefined, undefined, {
+            cmd,
+            description: actionToRun.description,
+            text,
+            result:
+                showResultOf && resultAction
+                    ? getLastResultModel(showResultOf, getActiveTask(taskLib.list(), resultAction))
+                    : null,
+        });
     }
 
     if (actionToRun) {
@@ -300,7 +345,10 @@ export const get = (req: Request) => {
                         : runJobWithResult({
                               jobName: cmd,
                               startedBy,
-                              callback: actionToRun.callback,
+                              callback: () =>
+                                  'callbackWithUser' in actionToRun
+                                      ? actionToRun.callbackWithUser(user?.key)
+                                      : actionToRun.callback(),
                           })
                 );
             },

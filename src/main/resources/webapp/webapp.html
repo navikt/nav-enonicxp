@@ -32,6 +32,23 @@
 <body>
 <h1>Webapp</h1>
 <p class="message" data-th-if="${message}" data-th-text="${message}"></p>
+<div class="message" data-th-if="${confirmation}">
+    <p><strong data-th-text="|Bekreft: ${confirmation.description}|"></strong></p>
+    <p data-th-text="${confirmation.text}"></p>
+    <div data-th-if="${confirmation.result}">
+        <span class="meta">Siste prøvekjøring:</span>
+        <span data-th-class="|status status-${confirmation.result.statusKey}|" data-th-text="${confirmation.result.statusText}"></span>
+        <span class="meta"><time data-th-datetime="${confirmation.result.startedAt}" data-th-text="${confirmation.result.startedAt}"></time></span>
+        <pre class="summary" data-th-if="${confirmation.result.summary}" data-th-text="${confirmation.result.summary}"></pre>
+    </div>
+    <p data-th-if="${!confirmation.result}" class="meta">Ingen prøvekjøring funnet. Kjør prøvekjøringen først.</p>
+    <form data-th-action="${actionUrl}" method="get">
+        <input type="hidden" name="cmd" data-th-value="${confirmation.cmd}">
+        <input type="hidden" name="confirm" value="true">
+        <button type="submit">Bekreft og kjør</button>
+        <a data-th-href="|${actionUrl}/|">Avbryt</a>
+    </form>
+</div>
 <table>
     <colgroup>
         <col class="job">

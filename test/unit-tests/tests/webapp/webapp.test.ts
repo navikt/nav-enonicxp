@@ -11,6 +11,8 @@ const mockRunJobWithResult = jest.fn();
 const mockGetUser = jest.fn();
 const mockGetScheduleDescription = jest.fn();
 const mockRunOfficeFetchTask = jest.fn();
+const mockRunSchedulerCleanup = jest.fn();
+const mockFixXp8SaveBlockers = jest.fn();
 
 jest.mock(
     '/lib/thymeleaf',
@@ -63,12 +65,15 @@ jest.mock('@navno-app/lib/scheduling/schedule-description', () => ({
     getScheduleDescription: mockGetScheduleDescription,
 }));
 jest.mock('@navno-app/lib/scheduling/schedule-cleanup', () => ({
-    runSchedulerCleanup: jest.fn(),
+    runSchedulerCleanup: mockRunSchedulerCleanup,
 }));
 jest.mock('@navno-app/lib/reporting/NAVOccurrences', () => ({ NAVOccurences: jest.fn() }));
 jest.mock('@navno-app/lib/archiving/archive-old-news', () => ({ archiveOldNews: jest.fn() }));
 jest.mock('@navno-app/lib/scheduling/manage-scheduled-jobs', () => ({
     manageScheduledJobs: mockManageScheduledJobs,
+}));
+jest.mock('@navno-app/lib/xp8-migration/run-save-blocker-fixes', () => ({
+    fixXp8SaveBlockers: mockFixXp8SaveBlockers,
 }));
 jest.mock('@navno-app/lib/curated-export/source/access', () => ({
     handleCuratedExportRequest: mockHandleCuratedExportRequest,
@@ -94,7 +99,11 @@ beforeEach(() => {
     mockListTasks.mockReturnValue([]);
     mockGetJobResult.mockReturnValue(null);
     mockGetScheduleDescription.mockReturnValue(null);
-    mockGetUser.mockReturnValue({ displayName: 'Ola Nordmann', login: 'ola' });
+    mockGetUser.mockReturnValue({
+        displayName: 'Ola Nordmann',
+        login: 'ola',
+        key: 'user:system:ola',
+    });
     mockManageScheduledJobs.mockReturnValue({
         selectedJobs: [],
         missingJobNames: [],
@@ -235,6 +244,63 @@ describe('Webapp actions', () => {
         const { callback } = mockRunJobWithResult.mock.calls[0][0];
 
         expect(callback).toThrow('Importen ble hoppet over: NORG ga 0 kontorer');
+    });
+
+    test('asks for confirmation before running jobs which require it', () => {
+        mockGetJobResult.mockImplementation((jobName: string) =>
+            jobName === 'xp8SaveBlockersDryRun'
+                ? {
+                      status: 'ok',
+                      startedAt: '2026-11-18T12:51:22.270Z',
+                      summary: '0 av 71296 noder',
+                  }
+                : null
+        );
+
+        get(request({ cmd: 'xp8SaveBlockersFix' }));
+
+        expect(mockExecuteFunction).not.toHaveBeenCalled();
+        const { confirmation } = mockRender.mock.lastCall?.[1];
+        expect(confirmation.cmd).toBe('xp8SaveBlockersFix');
+        expect(confirmation.result.summary).toBe('0 av 71296 noder');
+    });
+
+    test('shows a dry run which is still running as running in the confirmation', () => {
+        mockGetJobResult.mockImplementation((jobName: string) =>
+            jobName === 'xp8SaveBlockersDryRun'
+                ? { status: 'running', startedAt: '2026-11-19T10:23:00.000Z' }
+                : null
+        );
+        mockListTasks.mockReturnValue([
+            {
+                description: 'XP 8: prøvekjør retting av innhold XP 8 ikke kan lagre',
+                state: 'RUNNING',
+                progress: { info: '', current: 0, total: 0 },
+            },
+        ]);
+
+        get(request({ cmd: 'xp8SaveBlockersFix' }));
+
+        expect(mockRender.mock.lastCall?.[1].confirmation.result.statusKey).toBe('running');
+    });
+
+    test('passes the current user to jobs which write to the audit log', () => {
+        get(request({ cmd: 'xp8SaveBlockersFix', confirm: 'true' }));
+        mockExecuteFunction.mock.calls[0][0].func();
+        mockRunJobWithResult.mock.calls[0][0].callback();
+
+        expect(mockFixXp8SaveBlockers).toHaveBeenCalledWith({
+            dryRun: false,
+            userKey: 'user:system:ola',
+        });
+    });
+
+    test('does not pass the user to other jobs', () => {
+        get(request({ cmd: 'schedulerCleanup' }));
+        mockExecuteFunction.mock.calls[0][0].func();
+        mockRunJobWithResult.mock.calls[0][0].callback();
+
+        expect(mockRunSchedulerCleanup).toHaveBeenCalledWith();
     });
 });
 
