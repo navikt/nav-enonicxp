@@ -1,21 +1,29 @@
 import macroLib from '/lib/guillotine/macro';
 import { CreationCallback } from '../../utils/creation-callback-utils';
 import { decode } from '/assets/html-entities/2.5.2/lib';
-import striptags from '/assets/striptags/3.2.0/src/striptags';
+
+const htmlTag = /<\/?[a-z][\w:-]*[\s/>]/i;
 
 export const macroAlertboxCallback: CreationCallback = (context, params) => {
     params.fields.body.resolve = (env) => {
-        // Remove non-encoded tags from the macro body. Non-encoded tags are inserted by the
-        // content/component-level htmlarea editor in content studio, we don't want these in the
-        // macro body. Only tags from the macro-level editor should be included.
-        const encodedHtmlOnly = striptags(env.source.body);
+        // XP extracts the text between the macro delimiters, including any partial paragraphs
+        // that wrapped the delimiters. Remove those without touching complete paragraphs.
+        const body = (env.source.body as string | null | undefined)
+            ?.replace(/^\s*(?:<br\s*\/?>\s*)*<\/p>/i, '')
+            .replace(/<p(?:\s[^>]*)?>(?:\s|&nbsp;|<br\s*\/?>)*$/i, '')
+            .trim();
 
-        // Html from the macro-editor are encoded with html-entities, decode this to actual html
-        const decodedHtml = decode(encodedHtmlOnly);
+        if (!body) {
+            return body;
+        }
+
+        // The macro editor entity-encodes its HTML. Do not decode entities in raw HtmlArea markup.
+        const decodedBody = htmlTag.test(body) ? body : decode(body);
+        const html = htmlTag.test(decodedBody) ? decodedBody : body;
 
         const processedHtml = macroLib.processHtml({
             type: 'server',
-            value: decodedHtml,
+            value: html,
         });
 
         // Htmlareas are not properly typed as richtext by guillotine when used in
