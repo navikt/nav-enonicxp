@@ -26,7 +26,7 @@ import {
     storeJobResult,
 } from '../lib/jobs/job-results';
 import { getScheduleDescription } from '../lib/scheduling/schedule-description';
-import { fixXp8SaveBlockers } from '../lib/xp8-migration/run-save-blocker-fixes';
+import { runXp8Migration } from '../lib/xp8-migration/run-xp8-migration';
 
 type Action = {
     description: string;
@@ -134,17 +134,17 @@ const validActions: ActionsMap = {
     },
     // XP7: both xp8SaveBlockers actions. Remove after the XP 8 upgrade.
     xp8SaveBlockersDryRun: {
-        description: 'XP 8: prøvekjør retting av innhold XP 8 ikke kan lagre',
-        callbackWithUser: (userKey) => fixXp8SaveBlockers({ dryRun: true, userKey }),
+        description: 'XP 8: prøvekjør retting av nodenavn og innhold XP 8 ikke godtar',
+        callbackWithUser: (userKey) => runXp8Migration({ dryRun: true, userKey }),
     },
     xp8SaveBlockersFix: {
         description:
-            'XP 8: rett innhold XP 8 ikke kan lagre (publiserer rettingen der utkastet var likt publisert versjon)',
+            'XP 8: rett nodenavn og innhold XP 8 ikke godtar (publiserer rettingen der utkastet var likt publisert versjon)',
         confirmation: {
-            text: 'Jobben endrer innhold i alle repoer og kan ta flere timer. Kjør den utenfor arbeidstid. Cache-invalidering utsettes og søkeoppdatering pauses til jobben er ferdig; til slutt tømmes hele frontend-cachen.',
+            text: 'Jobben endrer innhold i alle repoer og kan ta flere timer. Kjør den utenfor arbeidstid. Først får noder med dekomponert «å» i navnet «a» i stedet; det endrer URL-en til noen få publiserte sider. Deretter rettes innholdet: cache-invalidering utsettes og søkeoppdatering pauses til jobben er ferdig, og til slutt tømmes hele frontend-cachen.',
             showResultOf: 'xp8SaveBlockersDryRun',
         },
-        callbackWithUser: (userKey) => fixXp8SaveBlockers({ dryRun: false, userKey }),
+        callbackWithUser: (userKey) => runXp8Migration({ dryRun: false, userKey }),
     },
     ...(!!URLS.SEARCH_API_URL && {
         updateAllSearchNodesExternal: {

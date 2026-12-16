@@ -44,7 +44,7 @@ type RunState = {
 
 // Root repo first: if inherited content in a layer is updated while the root content is
 // unchanged since it was published, publish-events.ts pushes the layer content to master
-const getContentRepoIds = () => [
+export const getContentRepoIds = () => [
     CONTENT_ROOT_REPO_ID,
     ...Object.values(getLayersData().localeToRepoIdMap).filter(
         (repoId) => repoId !== CONTENT_ROOT_REPO_ID
@@ -58,7 +58,7 @@ const isIndexedAsReference = (repo: RepoConnection, nodeId: string, value: strin
         filters: { hasValue: { field: '_references', values: [value] } },
     }).total > 0;
 
-const pushToMaster = (repo: RepoConnection, nodeId: string) => {
+export const pushToMaster = (repo: RepoConnection, nodeId: string) => {
     const pushResult = repo.push({
         key: nodeId,
         target: 'master',

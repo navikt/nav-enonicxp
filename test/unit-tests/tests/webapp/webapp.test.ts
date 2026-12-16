@@ -12,7 +12,7 @@ const mockGetUser = jest.fn();
 const mockGetScheduleDescription = jest.fn();
 const mockRunOfficeFetchTask = jest.fn();
 const mockRunSchedulerCleanup = jest.fn();
-const mockFixXp8SaveBlockers = jest.fn();
+const mockRunXp8Migration = jest.fn();
 
 jest.mock(
     '/lib/thymeleaf',
@@ -72,8 +72,8 @@ jest.mock('@navno-app/lib/archiving/archive-old-news', () => ({ archiveOldNews: 
 jest.mock('@navno-app/lib/scheduling/manage-scheduled-jobs', () => ({
     manageScheduledJobs: mockManageScheduledJobs,
 }));
-jest.mock('@navno-app/lib/xp8-migration/run-save-blocker-fixes', () => ({
-    fixXp8SaveBlockers: mockFixXp8SaveBlockers,
+jest.mock('@navno-app/lib/xp8-migration/run-xp8-migration', () => ({
+    runXp8Migration: mockRunXp8Migration,
 }));
 jest.mock('@navno-app/lib/curated-export/source/access', () => ({
     handleCuratedExportRequest: mockHandleCuratedExportRequest,
@@ -273,7 +273,7 @@ describe('Webapp actions', () => {
         );
         mockListTasks.mockReturnValue([
             {
-                description: 'XP 8: prøvekjør retting av innhold XP 8 ikke kan lagre',
+                description: 'XP 8: prøvekjør retting av nodenavn og innhold XP 8 ikke godtar',
                 state: 'RUNNING',
                 progress: { info: '', current: 0, total: 0 },
             },
@@ -289,7 +289,7 @@ describe('Webapp actions', () => {
         mockExecuteFunction.mock.calls[0][0].func();
         mockRunJobWithResult.mock.calls[0][0].callback();
 
-        expect(mockFixXp8SaveBlockers).toHaveBeenCalledWith({
+        expect(mockRunXp8Migration).toHaveBeenCalledWith({
             dryRun: false,
             userKey: 'user:system:ola',
         });
