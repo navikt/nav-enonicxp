@@ -214,8 +214,8 @@ catalogs:
       specifier: 7.16.8
       version: 7.16.8
     '@enonic-types/lib-auth':
-      specifier: 7.16.8
-      version: 7.16.8
+      specifier: 8.1.4
+      version: 8.1.4
     '@enonic-types/lib-cluster':
       specifier: 7.16.8
       version: 7.16.8
@@ -388,7 +388,7 @@ importers:
         version: 7.16.8
       '@enonic-types/lib-auth':
         specifier: 'catalog:'
-        version: 7.16.8
+        version: 8.1.4
       '@enonic-types/lib-cluster':
         specifier: 'catalog:'
         version: 7.16.8
@@ -1204,14 +1204,17 @@ packages:
   '@enonic-types/core@7.16.8':
     resolution: {integrity: sha512-nRsrFhMQG24pX7CXeA/1jI3VbC/mSE2iLtkxn56RRmD+ommHJoskFb59sVCGB2z4Jv8FlIAN8sNEGu97EORd+g==}
 
+  '@enonic-types/core@8.1.4':
+    resolution: {integrity: sha512-Z1x2a+me6iE0QreZ/hPwn+R8CW4QoncBNNKGnRbF+oxGno3c++GmKnaR3xKcdslOUhWKXhzaWBWg53K+yL0a+Q==}
+
   '@enonic-types/global@7.16.8':
     resolution: {integrity: sha512-nlclKqgW8F8kzaok9zg5zyRqeXF1BCci3AJyywqbBmt/F2pyQghKwbvnWLqWsvnKKZKkfswLMcwrpH7BgYZoEw==}
 
   '@enonic-types/lib-auditlog@7.16.8':
     resolution: {integrity: sha512-xRzwfqH4lTbKEhQL1eTsgkBcANzcR95uDSq+8GjSkth8YmI2nLcx2aivYPtpGXlJPcDDHt7Ce1GYb/PfiRCbJw==}
 
-  '@enonic-types/lib-auth@7.16.8':
-    resolution: {integrity: sha512-qh4QaGOeBXCS7GYa0YBPql/5/7KhHk/0T1XBYMuxnoPX9VDvSOQ4/fXgU6jQCHijjoSTd2uOLE/uZBuZr8HEsw==}
+  '@enonic-types/lib-auth@8.1.4':
+    resolution: {integrity: sha512-s7WBZV0PWyszSAadDwDt4UDlb1KNt3b+XgO6doe4ANA21xGqsfkWowSEkOXMsxd1nDERF5w5mLDoxFW3k0u3Yg==}
 
   '@enonic-types/lib-cluster@7.16.8':
     resolution: {integrity: sha512-8MdICF8/yV3r8neXDEtnPMk+4K/qu3YGmvsb1q0cszesWqLSjspNnuEIWyWzy4aVHh4DwXoulTBgv7YLr0rP2w==}
@@ -1368,6 +1371,7 @@ packages:
 
   '@item-enonic-types/lib-cache@2.2.1':
     resolution: {integrity: sha512-mTko5xeMTdXYROqqRa3kil4mH4KlFfcmw6FNPIwfCk92dyNVvUY4Gixz3HdynBdKxkAr+g+iM+7bO3wisUykjA==}
+    deprecated: 'Deprecated: use the official @enonic-types/lib-cache instead'
 
   '@item-enonic-types/lib-graphql-playground@0.0.1':
     resolution: {integrity: sha512-efJ4GJsFC00SBhOKYdxlLHcAeF+9VJiEtMjGzNekaN5k7v9rIdIy92f2eEHj/Ify4nlprVAcMg8urG2VuMjrCQ==}
@@ -1387,6 +1391,7 @@ packages:
 
   '@item-enonic-types/lib-thymeleaf@2.1.0':
     resolution: {integrity: sha512-xAjrZ1aSJh1Ps8xrbFrLdQF8IpYEWY7WUG084Fk/wJcONGHX1YXtjiF1XKtnY0b8wx2zWC2ikGiE0Jr6DiVwfQ==}
+    deprecated: 'Deprecated: use the official @enonic-types/lib-thymeleaf instead'
 
   '@jest/console@29.7.0':
     resolution: {integrity: sha512-5Ni4CU7XHQi32IJ398EEP4RrB8eV09sXP2ROqD4bksHrnTree52PsxvX8tpL8LvTZ3pFzXyPbNQReSN41CAhOg==}
@@ -5756,6 +5761,8 @@ snapshots:
 
   '@enonic-types/core@7.16.8': {}
 
+  '@enonic-types/core@8.1.4': {}
+
   '@enonic-types/global@7.16.8':
     dependencies:
       '@enonic-types/core': 7.16.8
@@ -5764,9 +5771,9 @@ snapshots:
     dependencies:
       '@enonic-types/core': 7.16.8
 
-  '@enonic-types/lib-auth@7.16.8':
+  '@enonic-types/lib-auth@8.1.4':
     dependencies:
-      '@enonic-types/core': 7.16.8
+      '@enonic-types/core': 8.1.4
 
   '@enonic-types/lib-cluster@7.16.8': {}
 
