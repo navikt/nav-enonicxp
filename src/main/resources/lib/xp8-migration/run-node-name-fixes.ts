@@ -57,12 +57,19 @@ type RunState = {
     errors: string[];
     // repoId:nodeId of nodes renamed in draft and pushed, so master does not count them again
     pushedNodeIds: Record<string, boolean>;
-    // Old public path to new name, for the summary
+    // Old public path to its summary line: the new name, and how many published paths below
+    // it also get a new URL
     publicRenames: Record<string, string>;
     skippedPushes: string[];
 };
 
 const CONTENT_ROOT = '/content';
+
+const countDescendants = (repo: ReturnType<typeof getRepoConnection>, path: string) =>
+    repo.query({ count: 0, query: { like: { field: '_path', value: `${path}/*` } } }).total;
+
+const formatPublicRename = (newName: string, descendants: number) =>
+    descendants > 0 ? `${newName} (og ${descendants} stier under)` : newName;
 
 // The name normalization listener renames draft content again after our move, unless the name
 // is already normalized. Giving content its normalized name keeps draft and master equal.
@@ -114,6 +121,10 @@ const renameNode = (nodeId: string, result: RepoBranchResult, state: RunState) =
     const isPublic =
         (branch === 'master' || shouldPush) && node._path.startsWith(`${CONTENT_ROOT}/`);
 
+    // Pushed renames have no published children, so only master renames move published pages.
+    // Counted before the move, while the old path still holds them.
+    const publicDescendants =
+        isPublic && branch === 'master' ? countDescendants(repo, node._path) : 0;
 
     if (!state.dryRun) {
         repo.move({ source: nodeId, target: newName });
@@ -143,7 +154,10 @@ const renameNode = (nodeId: string, result: RepoBranchResult, state: RunState) =
     }
 
     if (isPublic) {
-        state.publicRenames[toDisplayPath(node._path)] = newName;
+        state.publicRenames[toDisplayPath(node._path)] = formatPublicRename(
+            newName,
+            publicDescendants
+        );
     }
 
     logger.info(
@@ -210,6 +224,18 @@ const sumPerBranch = (results: RepoBranchResult[]) =>
             )
     );
 
+const formatPublicRenames = (publicRenames: Record<string, string>) => {
+    const paths = Object.keys(publicRenames).sort();
+    if (paths.length === 0) {
+        return [];
+    }
+
+    return [
+        `Publiserte stier som endres, i ett eller flere språklag (${paths.length}):`,
+        ...paths.map((path) => `${path} → ${publicRenames[path]}`),
+    ];
+};
+
 export const fixXp8NodeNames = ({ dryRun, userKey }: { dryRun: boolean; userKey?: UserKey }) => {
     const state: RunState = {
         dryRun,
@@ -229,15 +255,11 @@ export const fixXp8NodeNames = ({ dryRun, userKey }: { dryRun: boolean; userKey?
 
     results.forEach((result) => logger.info(`XP 8 node names: ${formatResult(result)}`));
 
-    const publicPaths = Object.keys(state.publicRenames).sort();
-
     const summary = [
-        dryRun
-            ? 'Nodenavn, prøvekjøring, ingenting er endret.'
-            : `Nodenavn endret (å → a). Hver endring står i auditloggen (${NODE_NAME_AUDITLOG_TYPE}).`,
+        'Nodenavn XP 8 ikke godtar (å → a):',
+        ...(dryRun ? [] : [`Hver endring står i auditloggen (${NODE_NAME_AUDITLOG_TYPE}).`]),
         ...sumPerBranch(results).map(formatResult),
-        `Publiserte stier som endres, i ett eller flere språklag (${publicPaths.length}):`,
-        ...publicPaths.map((path) => `${path} → ${state.publicRenames[path]}`),
+        ...formatPublicRenames(state.publicRenames),
         ...formatSkippedPushes(state.skippedPushes),
         `Feil: ${state.errors.length}`,
         ...state.errors.slice(0, MAX_ERRORS_IN_SUMMARY),

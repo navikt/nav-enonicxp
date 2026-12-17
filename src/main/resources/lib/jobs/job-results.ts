@@ -49,32 +49,33 @@ export const storeJobResult = (jobName: string, result: JobResult) => {
     }
 };
 
-const summarize = (value: unknown) => {
+const summarize = (value: unknown, maxLength: number) => {
     if (value === undefined || value === null) {
         return undefined;
     }
 
     const summary = typeof value === 'string' ? value : JSON.stringify(value);
-    return summary.length > MAX_SUMMARY_LENGTH
-        ? `${summary.slice(0, MAX_SUMMARY_LENGTH)}…`
-        : summary;
+    return summary.length > maxLength ? `${summary.slice(0, maxLength)}…` : summary;
 };
 
 export const runJobWithResult = ({
     jobName,
     startedBy,
     callback,
+    maxSummaryLength = MAX_SUMMARY_LENGTH,
 }: {
     jobName: string;
     startedBy: string;
     callback: () => unknown;
+    // For jobs whose summaries need more room than the default
+    maxSummaryLength?: number;
 }) => {
     const startedAt = new Date().toISOString();
 
     storeJobResult(jobName, { status: 'running', startedAt, startedBy });
 
     try {
-        const summary = summarize(callback());
+        const summary = summarize(callback(), maxSummaryLength);
         storeJobResult(jobName, {
             status: 'ok',
             startedAt,

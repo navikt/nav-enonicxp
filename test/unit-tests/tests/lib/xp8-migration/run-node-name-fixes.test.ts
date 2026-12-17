@@ -20,6 +20,14 @@ const mockGetRepoConnection = ({ branch }: { branch: string }) => ({
             ).length,
         };
     },
+    query: ({ query }: { query: { like: { value: string } } }) => {
+        const pathPrefix = query.like.value.replace(/\*$/, '');
+        return {
+            total: Object.values(mockRepos[branch]).filter((node) =>
+                node._path.startsWith(pathPrefix)
+            ).length,
+        };
+    },
     move: ({ source, target }: { source: string; target: string }) => {
         mockMove(branch, source, target);
         const node = mockRepos[branch][source];
@@ -86,6 +94,16 @@ beforeEach(() => {
 });
 
 describe('fixXp8NodeNames', () => {
+    test('leaves out the published paths heading when no published path changes', () => {
+        delete mockRepos.master.published;
+        delete mockRepos.master.withDraftChanges;
+
+        const summary = fixXp8NodeNames({ dryRun: true });
+
+        expect(summary).toContain('(draft): 4 noder får nytt navn');
+        expect(summary).not.toContain('Publiserte stier');
+    });
+
     test('replaces decomposed "å" with "a" and publishes only where draft equals master', () => {
         fixXp8NodeNames({ dryRun: false });
 
@@ -200,6 +218,16 @@ describe('fixXp8NodeNames', () => {
         expect(summary).toContain(`/lokalt/nyttig-a${COMBINING_RING}-vite → nyttig-a-vite\n`);
         expect(summary).not.toContain('kapittel');
         expect(summary).not.toContain('sykepenger-62-70');
+    });
+
+    test('counts the published paths below a path renamed in master, since their URLs change too', () => {
+        const parentPath = mockRepos.master.withDraftChanges._path;
+        mockRepos.master.child = node('child', 'barn', 'v1', parentPath);
+        mockRepos.master.grandchild = node('grandchild', 'barnebarn', 'v1', `${parentPath}/barn`);
+
+        const summary = fixXp8NodeNames({ dryRun: true });
+
+        expect(summary).toContain(`/lokalt/ma${COMBINING_RING}ned → maned (og 2 stier under)\n`);
     });
 
     test('lists the suffixed name of a published path whose new name was taken', () => {
