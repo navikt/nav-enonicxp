@@ -11,6 +11,7 @@ import { findTargetContentAndLocale as findTargetContentPublic } from '../common
 import { sitecontentNotFoundRedirect } from '../public/not-found-redirects';
 import { isUUID } from '../../../lib/utils/uuid';
 import { getFromDraftCache } from '../../../lib/cache/draft-cache';
+import { NAVNO_ROOT_PATH } from '../../../lib/constants';
 
 const resolveWithGuillotine = (content: Content, locale: string) => {
     return getFromDraftCache(content._id, locale, () =>
@@ -32,9 +33,11 @@ const findTargetContent = (idOrPath: string, locale?: string) => {
 
     const localeActual = isValidLocale(locale) ? locale : getLayersData().defaultLocale;
 
-    const content = runInLocaleContext({ locale: localeActual, branch: 'draft' }, () =>
-        contentLib.get({ key: idOrPath })
-    );
+    const getDraftContent = (key: string) =>
+        runInLocaleContext({ locale: localeActual, branch: 'draft' }, () =>
+            contentLib.get({ key })
+        );
+    const content = getDraftContent(idOrPath);
 
     if (content) {
         return {
@@ -46,7 +49,24 @@ const findTargetContent = (idOrPath: string, locale?: string) => {
     // Try to resolve the requested path via the public path resolver, which takes custom paths
     // and implicit locale paths into account. This ensures the site in the editor preview can be
     // navigated, even with our public URL structure
-    return isUUID(idOrPath) ? null : findTargetContentPublic({ path: idOrPath, branch: 'draft' });
+    if (isUUID(idOrPath)) {
+        return null;
+    }
+
+    const publicPathTarget = findTargetContentPublic({ path: idOrPath, branch: 'draft' });
+    if (publicPathTarget || !idOrPath.startsWith(`${NAVNO_ROOT_PATH}/`)) {
+        return publicPathTarget;
+    }
+
+    // Legacy XP7 paths can contain a + U+030A. Preview URLs can arrive with a composed
+    // character or with a space where Jetty stripped the ring from the widget header.
+    const restoredPath = idOrPath.replace(/\u00e5|a (?=[-/]|$)/g, 'a\u030a');
+    if (restoredPath === idOrPath) {
+        return null;
+    }
+
+    const legacyContent = getDraftContent(restoredPath);
+    return legacyContent ? { content: legacyContent, locale: localeActual } : null;
 };
 
 export const sitecontentDraftResponse = ({
