@@ -70,10 +70,6 @@ export const activateExternalSearchIndexEventHandlers = () => {
     eventLib.listener({
         type: '(node.pushed|node.deleted)',
         callback: (event) => {
-            if (Date.now() < pausedUntil) {
-                return;
-            }
-
             const searchConfig = getExternalSearchConfig();
             if (!searchConfig) {
                 logger.critical(`No search config found - could not run event handler!`);
@@ -99,6 +95,12 @@ export const activateExternalSearchIndexEventHandlers = () => {
                 updateSearchMetatagsPressNews(nodeData.id);
 
                 if (!isMainDatanode()) {
+                    return;
+                }
+
+                // XP7: the pause skips only document updates from publishing. Unpublishing still
+                // removes documents, since the full search update afterwards only adds and updates.
+                if (event.type === 'node.pushed' && Date.now() < pausedUntil) {
                     return;
                 }
 

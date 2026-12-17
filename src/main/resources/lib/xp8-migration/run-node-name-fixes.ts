@@ -6,7 +6,13 @@ import { batchedNodeQuery } from '../utils/batched-query';
 import { getParentPath } from '../paths/path-utils';
 import { getAvailableName, getNormalizedContentName } from '../paths/content-name-normalization';
 import { logger } from '../utils/logging';
-import { getContentRepoIds, pushToMaster } from './run-save-blocker-fixes';
+import {
+    areLayerCopiesPublished,
+    formatSkippedPushes,
+    getContentRepoIds,
+    pushToMaster,
+    toDisplayPath,
+} from './run-save-blocker-fixes';
 
 export const NODE_NAME_AUDITLOG_TYPE = 'no.nav.navno.xp8-node-name-fix';
 
@@ -42,6 +48,7 @@ type RepoBranchResult = {
     branch: string;
     nodesRenamed: number;
     nodesPushed: number;
+    pushesSkipped: number;
 };
 
 type RunState = {
@@ -52,6 +59,7 @@ type RunState = {
     pushedNodeIds: Record<string, boolean>;
     // Old public path to new name, for the summary
     publicRenames: Record<string, string>;
+    skippedPushes: string[];
 };
 
 const CONTENT_ROOT = '/content';
@@ -86,13 +94,26 @@ const renameNode = (nodeId: string, result: RepoBranchResult, state: RunState) =
 
     // Publish the rename only if draft is unchanged since it was published, so we never publish
     // unpublished edits. Otherwise master is renamed separately when its branch is processed.
-    const masterNode =
-        branch === 'draft'
-            ? getRepoConnection({ repoId, branch: 'master', asAdmin: true }).get<NameNode>(nodeId)
-            : null;
-    const shouldPush = masterNode?._versionKey === node._versionKey;
+    const masterRepo = getRepoConnection({ repoId, branch: 'master', asAdmin: true });
+    const canPush =
+        branch === 'draft' && masterRepo.get<NameNode>(nodeId)?._versionKey === node._versionKey;
+
+    // Pushing a moved node also pushes the draft version of its published descendants, even
+    // with includeChildren: false (PushNodesCommand in XP 7.16.8)
+    const hasPublishedChildren =
+        canPush && masterRepo.findChildren({ parentKey: nodeId, count: 0 }).total > 0;
+
+    const shouldPush = canPush && !hasPublishedChildren && areLayerCopiesPublished(repoId, nodeId);
+    if (canPush && !shouldPush) {
+        result.pushesSkipped++;
+        state.skippedPushes.push(node._path);
+    }
 
     const newName = getAvailableName(repo, getParentPath(node._path), validName);
+
+    const isPublic =
+        (branch === 'master' || shouldPush) && node._path.startsWith(`${CONTENT_ROOT}/`);
+
 
     if (!state.dryRun) {
         repo.move({ source: nodeId, target: newName });
@@ -121,14 +142,12 @@ const renameNode = (nodeId: string, result: RepoBranchResult, state: RunState) =
         state.pushedNodeIds[`${repoId}:${nodeId}`] = true;
     }
 
-    const isPublic =
-        (branch === 'master' || shouldPush) && node._path.startsWith(`${CONTENT_ROOT}/`);
     if (isPublic) {
-        state.publicRenames[node._path.substring(CONTENT_ROOT.length)] = newName;
+        state.publicRenames[toDisplayPath(node._path)] = newName;
     }
 
     logger.info(
-        `${state.dryRun ? '[Dry run] ' : ''}Renaming ${repoId}:${branch}${shouldPush ? ' (pushing to master)' : ''} ${nodeId} ${node._path} to ${newName}`
+        `${state.dryRun ? '[Dry run] ' : ''}Renaming ${repoId}:${branch}${shouldPush ? ' (pushing to master)' : ''}${canPush && !shouldPush ? ' (not pushing, has published children or unpublished layer copies)' : ''} ${nodeId} ${node._path} to ${newName}`
     );
 };
 
@@ -141,7 +160,13 @@ const renameInRepoBranch = (repoId: string, branch: (typeof BRANCHES)[number], s
         queryParams: { query: buildNameQuery(), sort: '_path ASC' },
     }).hits.map((hit) => hit.id);
 
-    const result: RepoBranchResult = { repoId, branch, nodesRenamed: 0, nodesPushed: 0 };
+    const result: RepoBranchResult = {
+        repoId,
+        branch,
+        nodesRenamed: 0,
+        nodesPushed: 0,
+        pushesSkipped: 0,
+    };
 
     nodeIds.forEach((nodeId) => {
         try {
@@ -156,10 +181,34 @@ const renameInRepoBranch = (repoId: string, branch: (typeof BRANCHES)[number], s
     return result;
 };
 
-const formatResult = ({ repoId, branch, nodesRenamed, nodesPushed }: RepoBranchResult) => {
-    const pushed = branch === 'draft' ? `, ${nodesPushed} også publisert` : '';
+const formatResult = ({
+    repoId,
+    branch,
+    nodesRenamed,
+    nodesPushed,
+    pushesSkipped,
+}: RepoBranchResult) => {
+    const pushed =
+        branch === 'draft'
+            ? `, ${nodesPushed} også publisert, ${pushesSkipped} ikke publisert av hensyn til undernoder eller språklag`
+            : '';
     return `${repoId} (${branch}): ${nodesRenamed} noder får nytt navn${pushed}`;
 };
+
+const sumPerBranch = (results: RepoBranchResult[]) =>
+    BRANCHES.map((branch) =>
+        results
+            .filter((result) => result.branch === branch)
+            .reduce<RepoBranchResult>(
+                (sum, result) => ({
+                    ...sum,
+                    nodesRenamed: sum.nodesRenamed + result.nodesRenamed,
+                    nodesPushed: sum.nodesPushed + result.nodesPushed,
+                    pushesSkipped: sum.pushesSkipped + result.pushesSkipped,
+                }),
+                { repoId: 'Alle repoer', branch, nodesRenamed: 0, nodesPushed: 0, pushesSkipped: 0 }
+            )
+    );
 
 export const fixXp8NodeNames = ({ dryRun, userKey }: { dryRun: boolean; userKey?: UserKey }) => {
     const state: RunState = {
@@ -168,6 +217,7 @@ export const fixXp8NodeNames = ({ dryRun, userKey }: { dryRun: boolean; userKey?
         errors: [],
         pushedNodeIds: {},
         publicRenames: {},
+        skippedPushes: [],
     };
 
     // Root repo first: inherited layer content gets the new name through layer sync
@@ -177,15 +227,18 @@ export const fixXp8NodeNames = ({ dryRun, userKey }: { dryRun: boolean; userKey?
         []
     );
 
+    results.forEach((result) => logger.info(`XP 8 node names: ${formatResult(result)}`));
+
+    const publicPaths = Object.keys(state.publicRenames).sort();
+
     const summary = [
         dryRun
             ? 'Nodenavn, prøvekjøring, ingenting er endret.'
-            : `Nodenavn endret (å → a). Der utkastet var likt publisert versjon, er navnet også publisert. Hver endring står i auditloggen (${NODE_NAME_AUDITLOG_TYPE}).`,
-        ...results.map(formatResult),
-        `Publiserte stier som endres, i ett eller flere språklag (${Object.keys(state.publicRenames).length}):`,
-        ...Object.keys(state.publicRenames)
-            .sort()
-            .map((path) => `${path} → ${state.publicRenames[path]}`),
+            : `Nodenavn endret (å → a). Hver endring står i auditloggen (${NODE_NAME_AUDITLOG_TYPE}).`,
+        ...sumPerBranch(results).map(formatResult),
+        `Publiserte stier som endres, i ett eller flere språklag (${publicPaths.length}):`,
+        ...publicPaths.map((path) => `${path} → ${state.publicRenames[path]}`),
+        ...formatSkippedPushes(state.skippedPushes),
         `Feil: ${state.errors.length}`,
         ...state.errors.slice(0, MAX_ERRORS_IN_SUMMARY),
     ].join('\n');

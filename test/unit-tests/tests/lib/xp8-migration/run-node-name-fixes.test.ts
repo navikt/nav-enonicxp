@@ -4,6 +4,7 @@ const mockRepos: Record<string, Record<string, FakeNode>> = {};
 const mockMove = jest.fn();
 const mockPushToMaster = jest.fn();
 const mockAuditLog = jest.fn();
+const mockAreLayerCopiesPublished = jest.fn(() => true);
 
 const COMBINING_RING = '\u030a';
 
@@ -11,6 +12,14 @@ const mockGetRepoConnection = ({ branch }: { branch: string }) => ({
     branch,
     get: (id: string) => mockRepos[branch][id] ?? null,
     exists: (path: string) => Object.values(mockRepos[branch]).some((node) => node._path === path),
+    findChildren: ({ parentKey }: { parentKey: string }) => {
+        const parentPath = mockRepos[branch][parentKey]?._path;
+        return {
+            total: Object.values(mockRepos[branch]).filter((node) =>
+                node._path.startsWith(`${parentPath}/`)
+            ).length,
+        };
+    },
     move: ({ source, target }: { source: string; target: string }) => {
         mockMove(branch, source, target);
         const node = mockRepos[branch][source];
@@ -40,6 +49,10 @@ jest.mock('@navno-app/lib/utils/batched-query', () => ({
 }));
 jest.mock('@navno-app/lib/xp8-migration/run-save-blocker-fixes', () => ({
     getContentRepoIds: () => ['com.enonic.cms.default'],
+    areLayerCopiesPublished: mockAreLayerCopiesPublished,
+    formatSkippedPushes: (paths: string[]) =>
+        paths.length > 0 ? ['Ikke publisert:', ...paths] : [],
+    toDisplayPath: (path: string) => path.replace(/^\/content/, ''),
     pushToMaster: (repo: unknown, nodeId: string) => {
         mockPushToMaster(nodeId);
         mockRepos.master[nodeId] = mockRepos.draft[nodeId];
@@ -88,6 +101,36 @@ describe('fixXp8NodeNames', () => {
         expect(mockRepos.draft.archived._path).toBe('/archive/sykepenger-62-70ar');
     });
 
+    test.each([
+        [
+            'it has published children, which a push would publish from draft',
+            () => {
+                mockRepos.master.child = node(
+                    'child',
+                    'barn',
+                    'v1',
+                    mockRepos.master.published._path
+                );
+            },
+        ],
+        [
+            'a layer copy is not published as is',
+            () => mockAreLayerCopiesPublished.mockReturnValueOnce(false),
+        ],
+    ])('does not publish the rename if %s', (_, setup) => {
+        setup();
+
+        const summary = fixXp8NodeNames({ dryRun: false });
+
+        expect(mockPushToMaster).not.toHaveBeenCalled();
+        expect(mockRepos.master.published._path).toBe('/content/lokalt/nyttig-a-vite');
+        expect(mockRepos.master.published._versionKey).toBe('v1-moved');
+        expect(summary).toContain('1 ikke publisert av hensyn til undernoder eller språklag');
+        expect(summary).toContain(
+            `Ikke publisert:\n/content/lokalt/nyttig-a${COMBINING_RING}-vite`
+        );
+    });
+
     test('gives content the name the normalization listener would, so draft and master stay equal', () => {
         mockRepos.draft.media = node('media', `Sted a${COMBINING_RING} sove.svg`, 'v1');
         mockRepos.master.media = mockRepos.draft.media;
@@ -109,7 +152,11 @@ describe('fixXp8NodeNames', () => {
     test('leaves precomposed "å" alone, since XP 8 accepts it', () => {
         fixXp8NodeNames({ dryRun: false });
 
-        expect(mockMove).not.toHaveBeenCalledWith(expect.anything(), 'precomposed', expect.anything());
+        expect(mockMove).not.toHaveBeenCalledWith(
+            expect.anything(),
+            'precomposed',
+            expect.anything()
+        );
         expect(mockRepos.draft.precomposed._name).toBe('årsrapport');
     });
 
@@ -145,13 +192,22 @@ describe('fixXp8NodeNames', () => {
         expect(summary).toContain('(master): 1 noder får nytt navn');
     });
 
-    test('lists the published paths which change, but not drafts or archived nodes', () => {
+    test('lists the published paths which change with their new name, but not drafts or archived nodes', () => {
         const summary = fixXp8NodeNames({ dryRun: true });
 
         expect(summary).toContain('stier som endres, i ett eller flere språklag (2):');
-        expect(summary).toContain(`/lokalt/ma${COMBINING_RING}ned → maned`);
-        expect(summary).toContain(`/lokalt/nyttig-a${COMBINING_RING}-vite → nyttig-a-vite`);
+        expect(summary).toContain(`/lokalt/ma${COMBINING_RING}ned → maned\n`);
+        expect(summary).toContain(`/lokalt/nyttig-a${COMBINING_RING}-vite → nyttig-a-vite\n`);
         expect(summary).not.toContain('kapittel');
         expect(summary).not.toContain('sykepenger-62-70');
+    });
+
+    test('lists the suffixed name of a published path whose new name was taken', () => {
+        mockRepos.master.collision = mockRepos.draft.collision;
+        mockRepos.master.collides = mockRepos.draft.collides;
+
+        const summary = fixXp8NodeNames({ dryRun: true });
+
+        expect(summary).toContain(`/statistikk/kapittel${COMBINING_RING} → kapittel-2`);
     });
 });
