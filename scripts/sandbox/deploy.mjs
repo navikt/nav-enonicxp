@@ -10,7 +10,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import process from 'node:process';
 import { getSandboxPath, runCli, setPropertiesEntry } from './lib/common.mjs';
-import { assertEnonicCliAvailable, assertSandboxName } from './lib/target.mjs';
+import { assertEnonicCliAvailable, assertSandboxName, checkLocalSnapshots } from './lib/target.mjs';
 
 const HELP_FLAGS = new Set(['--help', '-h']);
 
@@ -61,6 +61,7 @@ export const enableCuratedImport = (sandbox, homeDirectory = homedir()) => {
         writeFileSync(clusterConfigPath, `${clusterConfig}${separator}cluster.enabled=false\n`);
         console.log(`Disabled clustering for sandbox ${sandbox}`);
     }
+    checkLocalSnapshots({ sandbox, sandboxPath });
 };
 export const deployLocalApplication = (
     args,

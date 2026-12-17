@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import console from 'node:console';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,6 +70,16 @@ test('disables clustering only when the sandbox has no active cluster config', (
     writeFileSync(clusterConfigPath, 'cluster.enabled=true\n');
     enableCuratedImport('navno', homeDirectory);
     assert.equal(readFileSync(clusterConfigPath, 'utf8'), 'cluster.enabled=true\n');
+});
+
+test('turns off Snapshotter snapshots in the sandbox', (t) => {
+    t.mock.method(console, 'log', () => {});
+    const { homeDirectory, sandboxPath } = fixture(t);
+    enableCuratedImport('navno', homeDirectory);
+    assert.match(
+        readFileSync(join(sandboxPath, 'home/config/com.enonic.app.snapshotter.cfg'), 'utf8'),
+        /^snapshot\.hourly\.enabled=false$/m
+    );
 });
 
 test('configures the sandbox then delegates arguments to Enonic project deploy', (t) => {

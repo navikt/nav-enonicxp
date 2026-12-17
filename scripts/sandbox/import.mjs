@@ -36,6 +36,7 @@ import {
     assertLocalTargetConfiguration,
     assertLocalTargetProcess,
     assertSandboxName,
+    checkLocalSnapshots,
     getLocalProcessEnvironment,
     installCuratedApplications,
     isCuratedSetupIncomplete,
@@ -128,6 +129,7 @@ const main = async () => {
     }
     if (targetExists) {
         assertLocalTargetConfiguration(targetPath);
+        checkLocalSnapshots({ sandbox: options.target, sandboxPath: targetPath });
     }
     assertEnonicCliAvailable();
     const source = resolveCuratedSource(options.source);

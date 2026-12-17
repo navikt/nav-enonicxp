@@ -5,9 +5,11 @@ import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
     realpathSync,
     rmSync,
+    statSync,
     writeFileSync,
 } from 'node:fs';
 import { devNull, homedir, tmpdir } from 'node:os';
@@ -424,12 +426,84 @@ export const runLocalXpCommand = (
     }
 };
 
+const SNAPSHOTTER_CONFIG_FILE = 'com.enonic.app.snapshotter.cfg';
+
 const CONFIG_FILES = [
     ['config/com.enonic.xp.content.cfg', 'com.enonic.xp.content.cfg'],
     ['config/localhost/no.nav.navno.cfg', 'no.nav.navno.cfg'],
     ['config/localhost/com.enonic.xp.web.vhost.cfg', 'com.enonic.xp.web.vhost.cfg'],
     ['config/com.enonic.app.contentstudio.cfg', 'com.enonic.app.contentstudio.cfg'],
 ];
+
+// Written only when missing, so snapshots stay on in sandboxes where someone turned them on.
+const writeSnapshotterConfigIfMissing = (configDirectory, repositoryRoot) => {
+    const configPath = join(configDirectory, SNAPSHOTTER_CONFIG_FILE);
+    if (existsSync(configPath)) {
+        return false;
+    }
+    mkdirSync(configDirectory, { recursive: true });
+    copyFileSync(join(repositoryRoot, 'config/localhost', SNAPSHOTTER_CONFIG_FILE), configPath);
+    return true;
+};
+
+const getDirectorySize = (path) =>
+    readdirSync(path, { withFileTypes: true }).reduce((total, entry) => {
+        const entryPath = join(path, entry.name);
+        return (
+            total + (entry.isDirectory() ? getDirectorySize(entryPath) : statSync(entryPath).size)
+        );
+    }, 0);
+
+const formatGigabytes = (bytes) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+
+const getSnapshotsSize = (sandboxPath) => {
+    const snapshotsPath = join(sandboxPath, 'home/snapshots');
+    return existsSync(snapshotsPath) ? getDirectorySize(snapshotsPath) : 0;
+};
+
+export const checkLocalSnapshots = ({
+    sandbox,
+    sandboxPath,
+    repositoryRoot = resolve('.'),
+    warn = console.warn,
+}) => {
+    if (writeSnapshotterConfigIfMissing(join(sandboxPath, 'home/config'), repositoryRoot)) {
+        console.log(`Turned off Snapshotter snapshots for sandbox ${sandbox}`);
+    }
+    const snapshotsSize = getSnapshotsSize(sandboxPath);
+    if (snapshotsSize > 0) {
+        warn(
+            `Warning: sandbox ${sandbox} has ${formatGigabytes(snapshotsSize)} of snapshots. Stop it and run \`pnpm sandbox:config --sandbox ${sandbox} --remove-snapshots\` to delete them.`
+        );
+    }
+};
+
+// Elasticsearch reads its snapshot repository while running, so files are only deleted when stopped.
+export const removeLocalSnapshots = async ({
+    sandbox,
+    sandboxPath,
+    homeDirectory = homedir(),
+    confirm,
+}) => {
+    if (readRunningSandbox(homeDirectory) === sandbox) {
+        throw new Error(`Stop sandbox ${sandbox} before removing its snapshots`);
+    }
+    const snapshotsPath = join(sandboxPath, 'home/snapshots');
+    const snapshotsSize = getSnapshotsSize(sandboxPath);
+    if (snapshotsSize === 0) {
+        console.log(`Sandbox ${sandbox} has no snapshots`);
+        return false;
+    }
+    if (!(await confirm(`Delete ${formatGigabytes(snapshotsSize)} of snapshots in ${sandbox}?`))) {
+        console.log('Kept the snapshots');
+        return false;
+    }
+    readdirSync(snapshotsPath).forEach((name) =>
+        rmSync(join(snapshotsPath, name), { recursive: true, force: true })
+    );
+    console.log(`Deleted the snapshots in ${sandbox}`);
+    return true;
+};
 
 // Apps are installed from their vendors' own repositories without checksum pinning; the import
 // trusts the same sources the source environment installed them from.
@@ -637,6 +711,7 @@ export const writeSandboxConfig = ({ sandboxPath, repositoryRoot = resolve('.'),
     CONFIG_FILES.forEach(([source, target]) => {
         copyFileSync(join(repositoryRoot, source), join(configDirectory, target));
     });
+    writeSnapshotterConfigIfMissing(configDirectory, repositoryRoot);
     if (suPassword) {
         // The su password is the only login on a fresh sandbox, so it is kept for later imports.
         setPropertiesEntry(

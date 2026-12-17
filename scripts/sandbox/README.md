@@ -130,7 +130,7 @@ Kommandoen spør etter et nytt `su`-passord, oppretter sandboxen med XP-versjone
 
 ## Skriv config til en sandbox
 
-Kopierer de fire config-filene fra repoet til en eksisterende sandbox, uten å bygge, deploye eller starte noe. Bruk det for å oppdatere configen etter endringer i repoet, eller for å bytte passord:
+Kopierer config-filene fra repoet til en eksisterende sandbox, uten å bygge, deploye eller starte noe. Bruk det for å oppdatere configen etter endringer i repoet, eller for å bytte passord:
 
 ```bash
 pnpm sandbox:config --sandbox navno --set-password
@@ -139,6 +139,18 @@ pnpm sandbox:config --sandbox navno --set-password
 `--set-password` spør etter et nytt `su`-passord (skjult, to ganger) og lagrer det som en SHA-512-hash i `xp.suPassword` i `home/config/system.properties`. XP 8 godtar bare hashede passord, og XP 7 godtar samme format. Et eksisterende passord erstattes, så kommandoen kan også brukes hvis du har glemt det. XP leser passordet ved oppstart, så start sandboxen på nytt etterpå. Uten flagget røres ikke et eksisterende passord. Passordet kan ikke oppgis som argument.
 
 Kommandoen skriver ikke `cluster.enabled=false` eller `loginWithoutUser=false`. Det trengs bare for import: `sandbox:import` skriver begge når den oppretter en sandbox, og `sandbox:deploy` slår av clustering i en eksisterende sandbox.
+
+### Snapshots
+
+Snapshotter er installert i prod og følger med en dump eller en import. Timesnapshotene fyller fort disken lokalt, så `sandbox:config`, `sandbox:deploy` og `sandbox:import` skriver [com.enonic.app.snapshotter.cfg](../../config/localhost/com.enonic.app.snapshotter.cfg), som slår dem av, hvis sandboxen ikke har filen fra før. Vil du ha snapshots, setter du en plan til `true` i sandboxens kopi; den blir ikke overskrevet.
+
+Har sandboxen snapshots i `home/snapshots`, viser kommandoene en advarsel med størrelsen. Stopp sandboxen og slett dem med:
+
+```bash
+pnpm sandbox:config --sandbox navno --remove-snapshots
+```
+
+Kommandoen viser størrelsen og spør om du vil slette (`y/N`). Den stopper hvis sandboxen kjører, fordi Elasticsearch leser snapshot-mappen mens den kjører.
 
 ## Tester
 

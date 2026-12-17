@@ -696,6 +696,7 @@ test('creates and prepares a missing target sandbox', (t) => {
         'config/localhost/no.nav.navno.cfg',
         'config/localhost/com.enonic.xp.web.vhost.cfg',
         'config/com.enonic.app.contentstudio.cfg',
+        'config/localhost/com.enonic.app.snapshotter.cfg',
     ].forEach((path) =>
         writeFile(
             join(repositoryRoot, path),
@@ -856,6 +857,7 @@ test('keeps the SU password and explains recovery when provisioning fails', (t) 
         'config/localhost/no.nav.navno.cfg',
         'config/localhost/com.enonic.xp.web.vhost.cfg',
         'config/com.enonic.app.contentstudio.cfg',
+        'config/localhost/com.enonic.app.snapshotter.cfg',
     ].forEach((path) =>
         writeFile(
             join(repositoryRoot, path),

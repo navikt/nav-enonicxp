@@ -26,6 +26,7 @@ import {
     hashSuPassword,
     parseAuth,
     promptForAuth,
+    promptForConfirmation,
     promptForPassword,
     readRunningSandbox,
     readSandboxXpVersion,
@@ -354,6 +355,28 @@ test('returns a hidden password and rejects an empty one', async () => {
     await assert.rejects(
         promptForPassword('SU password', { input, output, readLine: () => Promise.resolve('') }),
         /SU password is required/
+    );
+});
+
+test('confirms only on y or yes', async () => {
+    const { input, output } = fakeTerminal();
+    const answer = (text) =>
+        promptForConfirmation('Delete?', {
+            input,
+            output,
+            readLine: (question) => {
+                assert.equal(question, 'Delete? [y/N] ');
+                return Promise.resolve(text);
+            },
+        });
+    assert.equal(await answer('y'), true);
+    assert.equal(await answer(' YES '), true);
+    assert.equal(await answer(''), false);
+    assert.equal(await answer('n'), false);
+    assert.equal(await answer('yeah'), false);
+    await assert.rejects(
+        promptForConfirmation('Delete?', { input: { isTTY: false }, output: { isTTY: false } }),
+        /interactive terminal/
     );
 });
 
