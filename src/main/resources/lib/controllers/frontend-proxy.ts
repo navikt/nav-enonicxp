@@ -103,8 +103,24 @@ export const frontendProxy = (req: Request, path?: string) => {
         if (!repositoryId) {
             return errorResponse(frontendUrl, 500, 'No valid repositoryId');
         }
+        const queryParams = {
+            ...req.params,
+            [LOOPBACK_PARAM]: 'true',
+            mode: req.mode,
+            locale: getLayersData().repoIdToLocaleMap[repositoryId],
+        };
+        const query = Object.entries(queryParams)
+            .filter(([, value]) => value != null)
+            .map(
+                ([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`
+            )
+            .join('&');
+        const encodedUrl = encodeURI(frontendUrl).replace(/[?#]/g, encodeURIComponent);
+
+        // lib-http-client's queryParams option rebuilds the URI from the decoded path,
+        // causing Java to normalize decomposed characters when sending the request.
         const response = httpClient.request({
-            url: encodeURI(frontendUrl),
+            url: `${encodedUrl}?${query}`,
             contentType: 'text/html',
             connectionTimeout: 20000,
             readTimeout: 30000,
@@ -112,12 +128,6 @@ export const frontendProxy = (req: Request, path?: string) => {
                 secret: app.config.serviceSecret,
             },
             followRedirects: false,
-            queryParams: {
-                ...req.params,
-                [LOOPBACK_PARAM]: 'true',
-                mode: req.mode,
-                locale: getLayersData().repoIdToLocaleMap[repositoryId],
-            },
         });
 
         if (!response) {
