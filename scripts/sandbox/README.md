@@ -51,7 +51,7 @@ En full oppdatering av en eksisterende sandbox krever eksplisitt `--force`:
 pnpm sandbox:import --source prod --target navno --force
 ```
 
-Dette oppdaterer det kuraterte utvalget, ikke hele systemdatabasen. Lokale endringer i valgt innhold kan bli overskrevet. Lokalt innhold som blokkerer en sti, får med `--force` nytt navn med suffikset `-lokal-<id>` og listes til slutt. Lokalt innhold under en side som er flyttet, flyttes med. Ingenting slettes, så innholdet kan ryddes opp senere.
+Dette oppdaterer det kuraterte utvalget, ikke hele systemdatabasen. Lokale endringer i valgt innhold kan bli overskrevet. Lokalt innhold som blokkerer en sti, får med `--force` nytt navn med suffikset `-lokal-<id>`, også i de publiserte språklagene, og listes til slutt. Lokalt innhold under en side som er flyttet, flyttes med. Ingenting slettes, så innholdet kan ryddes opp senere.
 
 ## Importere en spesifikk side
 

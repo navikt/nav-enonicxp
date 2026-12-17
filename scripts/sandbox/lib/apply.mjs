@@ -442,7 +442,7 @@ export const importCuratedBundle = async ({
                 repository,
             });
             reportProgress(
-                `Published ${result.published} inherited nodes${result.failed > 0 ? `, ${result.failed} failed (see XP log)` : ''}`
+                `Published ${result.published} inherited nodes${result.moved > 0 ? `, moved ${result.moved} to their new path` : ''}${result.failed > 0 ? `, ${result.failed} failed (see XP log)` : ''}`
             );
         }
         if (renamedOccupants.length > 0) {

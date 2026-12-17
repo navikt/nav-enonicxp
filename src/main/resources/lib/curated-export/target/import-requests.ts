@@ -924,6 +924,7 @@ const publishInheritedLayerContent = (repository: string) => {
         });
 
         const pending: Array<{ id: string; depth: number }> = [];
+        const pendingMoves: Array<{ id: string; targetPath: string; depth: number }> = [];
         const inheritedIds = getInheritedContentIds(layerDraft);
         for (let start = 0; start < inheritedIds.length; start += LAYER_BATCH_SIZE) {
             const ids = inheritedIds.slice(start, start + LAYER_BATCH_SIZE);
@@ -935,23 +936,53 @@ const publishInheritedLayerContent = (repository: string) => {
                 const layerNode = layerDraftNodes[id];
                 const rootDraftNode = rootDraftNodes[id];
                 const rootMasterNode = rootMasterNodes[id];
+                const layerMasterNode = layerMasterNodes[id];
+                if (!layerNode || !isCuratedContentPath(layerNode._path) || !rootDraftNode) {
+                    return;
+                }
+                const depth = layerNode._path.split('/').length;
                 if (
-                    !layerNode ||
-                    !isCuratedContentPath(layerNode._path) ||
-                    !rootDraftNode ||
+                    layerMasterNode &&
+                    layerMasterNode._path !== layerNode._path &&
+                    rootDraftNode._path === layerNode._path &&
+                    rootMasterNode?._path === layerNode._path
+                ) {
+                    pendingMoves.push({ id, targetPath: layerNode._path, depth });
+                }
+                if (
                     rootDraftNode._versionKey !== rootMasterNode?._versionKey ||
-                    layerMasterNodes[id]?._versionKey === layerNode._versionKey
+                    layerMasterNode?._versionKey === layerNode._versionKey
                 ) {
                     return;
                 }
-                pending.push({ id, depth: layerNode._path.split('/').length });
+                pending.push({ id, depth });
             });
         }
+
+        // XP only syncs root moves to the layer draft. A node moved in both root branches, such as a
+        // renamed local occupant, is moved in the layer master too, so it no longer blocks its path.
+        pendingMoves.sort((a, b) => a.depth - b.depth);
+        let moved = 0;
+        const failed: Array<{ id: string; reason: string }> = [];
+        pendingMoves.forEach(({ id, targetPath }) => {
+            const current = layerMaster.get<Content>(id);
+            if (!current || current._path === targetPath) {
+                return;
+            }
+            try {
+                if (layerMaster.move({ source: id, target: targetPath })) {
+                    moved += 1;
+                    return;
+                }
+            } catch (error) {
+                logger.warning(`Could not move ${id} to ${targetPath} in ${repository}: ${error}`);
+            }
+            failed.push({ id, reason: 'MOVE_FAILED' });
+        });
 
         // Parents must reach master before their children
         pending.sort((a, b) => a.depth - b.depth);
         let published = 0;
-        const failed: Array<{ id: string; reason: string }> = [];
         for (let start = 0; start < pending.length; start += LAYER_BATCH_SIZE) {
             const result = layerDraft.push({
                 keys: pending.slice(start, start + LAYER_BATCH_SIZE).map(({ id }) => id),
@@ -966,7 +997,7 @@ const publishInheritedLayerContent = (repository: string) => {
                 `Could not publish ${failed.length} inherited nodes in ${repository}: ${JSON.stringify(failed.slice(0, 5))}`
             );
         }
-        return { published, failed: failed.length };
+        return { published, moved, failed: failed.length };
     });
 };
 

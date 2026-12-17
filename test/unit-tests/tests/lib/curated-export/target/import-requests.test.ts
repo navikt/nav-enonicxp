@@ -416,6 +416,89 @@ describe('curated export import', () => {
         });
     });
 
+    it('moves inherited layer master nodes that were moved in both root branches before publishing', () => {
+        const node = (id: string, path: string, version: string) => ({
+            _id: id,
+            _path: `${rootPath}${path}`,
+            _versionKey: version,
+        });
+        const nodesByRepoBranch: Record<string, Array<ReturnType<typeof node>>> = {
+            'com.enonic.cms.navno-engelsk:draft': [
+                node('occupant', '/kontor/office-lokal-occupant', 'layer-occupant-moved'),
+                node('office', '/kontor/office', 'layer-office'),
+                node('draft-move', '/draft-moved', 'layer-draft-move'),
+            ],
+            'com.enonic.cms.navno-engelsk:master': [
+                node('occupant', '/kontor/office', 'layer-occupant'),
+                node('draft-move', '/draft-move', 'layer-draft-move-old'),
+            ],
+            'com.enonic.cms.default:draft': [
+                node('occupant', '/kontor/office-lokal-occupant', 'root-occupant-draft'),
+                node('office', '/kontor/office', 'root-office'),
+                node('draft-move', '/draft-moved', 'root-draft-move-draft'),
+            ],
+            'com.enonic.cms.default:master': [
+                node('occupant', '/kontor/office-lokal-occupant', 'root-occupant-master'),
+                node('office', '/kontor/office', 'root-office'),
+                node('draft-move', '/draft-move', 'root-draft-move-master'),
+            ],
+        };
+        const layerMaster = nodesByRepoBranch['com.enonic.cms.navno-engelsk:master'];
+        jest.mocked(getRepoConnection).mockImplementation(
+            ({ repoId, branch }) =>
+                ({
+                    get: (ids: string | string[]) => {
+                        const nodes = (nodesByRepoBranch[`${repoId}:${branch}`] || []).filter(
+                            ({ _id }) => [ids].flat().includes(_id)
+                        );
+                        return Array.isArray(ids) ? nodes : nodes[0] || null;
+                    },
+                    move: moveNode,
+                    query: queryNode,
+                    push: pushNode,
+                }) as never
+        );
+        moveNode.mockImplementation(({ source, target }) => {
+            const moving = layerMaster.find(({ _id }) => _id === source)!;
+            moving._path = target;
+            return true;
+        });
+        queryNode.mockReturnValue({
+            total: 3,
+            hits: ['occupant', 'office', 'draft-move'].map((id) => ({ id })),
+        });
+        pushNode.mockImplementation(({ keys }) => {
+            const blocked = keys.filter((key: string) =>
+                layerMaster.some(
+                    ({ _id, _path }) => _id !== key && _path === `${rootPath}/kontor/office`
+                )
+            );
+            return {
+                success: keys.filter((key: string) => !blocked.includes(key)),
+                failed: blocked.map((id: string) => ({ id, reason: 'ALREADY_EXIST' })),
+            };
+        });
+
+        expect(
+            post(
+                importRequest({
+                    action: 'publish-inherited-layer-content',
+                    repository: 'com.enonic.cms.navno-engelsk',
+                })
+            )
+        ).toMatchObject({ status: 200, body: { published: 1, moved: 1, failed: 0 } });
+        expect(moveNode).toHaveBeenCalledTimes(1);
+        expect(moveNode).toHaveBeenCalledWith({
+            source: 'occupant',
+            target: `${rootPath}/kontor/office-lokal-occupant`,
+        });
+        expect(pushNode).toHaveBeenCalledWith({
+            keys: ['office'],
+            target: 'master',
+            resolve: false,
+        });
+    });
+
     it('refuses to publish inherited content in the root project', () => {
         expect(
             post(

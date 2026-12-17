@@ -232,7 +232,8 @@ test('reimports deferred IDs after normalization and then restores metadata', as
             if (body.action === 'prepare-project-import') return { deferredRelocations: ['site'] };
             if (body.action === 'normalize-import-paths') return {};
             if (body.action === 'publish-inherited-layer-content') {
-                return { published: 3, failed: body.repository.endsWith('nynorsk') ? 1 : 0 };
+                const nynorsk = body.repository.endsWith('nynorsk');
+                return { published: 3, moved: nynorsk ? 2 : 0, failed: nynorsk ? 1 : 0 };
             }
             return { checkedNodes: body.expectations.length, restoredNodes: 0 };
         },
@@ -249,7 +250,7 @@ test('reimports deferred IDs after normalization and then restores metadata', as
     assert.match(progress[0], /Importing com.enonic.cms.default:draft/);
     assert.deepEqual(progress.slice(-2), [
         'Publishing inherited content for com.enonic.cms.navno-nynorsk',
-        'Published 3 inherited nodes, 1 failed (see XP log)',
+        'Published 3 inherited nodes, moved 2 to their new path, 1 failed (see XP log)',
     ]);
     assert.ok(existsSync(f.metadataPath));
     assert.ok(!existsSync(join(f.targetDirectory, 'bundle')));
