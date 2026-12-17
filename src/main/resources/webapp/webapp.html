@@ -56,7 +56,7 @@
         </summary>
         <pre class="summary" data-th-if="${confirmation.result.summary}" data-th-text="${confirmation.result.summary}"></pre>
     </details>
-    <p data-th-if="${!confirmation.result and !confirmation.runningTask}" class="meta">Ingen prøvekjøring funnet.</p>
+    <p data-th-if="${confirmation.result == null and confirmation.runningTask == null}" class="meta">Ingen prøvekjøring funnet.</p>
     <p data-th-if="${confirmation.blockedReason}"><strong data-th-text="${confirmation.blockedReason}"></strong></p>
     <div class="actions">
         <form data-th-action="${actionUrl}" method="get">
@@ -98,7 +98,7 @@
             <div data-th-if="${cmd.lastScheduledRun}" class="meta">
                 Startet automatisk <time data-th-datetime="${cmd.lastScheduledRun}" data-th-text="${cmd.lastScheduledRun}"></time>
             </div>
-            <span data-th-if="${!cmd.lastResult and !cmd.lastScheduledRun}" class="meta">Ikke kjørt</span>
+            <span data-th-if="${cmd.lastResult == null and cmd.lastScheduledRun == null}" class="meta">Ikke kjørt</span>
             <div data-th-if="${cmd.lastResult}">
                 <div class="last-run">
                     <span data-th-class="|status status-${cmd.lastResult.statusKey}|" data-th-text="${cmd.lastResult.statusText}"></span>
