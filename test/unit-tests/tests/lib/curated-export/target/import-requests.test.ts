@@ -14,6 +14,7 @@ const pushNode = jest.fn();
 const restoreTarget = jest.fn();
 const getApplication = jest.fn();
 const logWarning = jest.fn();
+const logInfo = jest.fn();
 const queryNode = jest.fn();
 const newBean = jest.fn();
 const ensureLayersLogin = jest.fn();
@@ -40,7 +41,7 @@ jest.mock('@navno-app/lib/context/run-in-context', () => ({
     runInContext: (_context: unknown, callback: () => unknown) => callback(),
 }));
 jest.mock('@navno-app/lib/utils/logging', () => ({
-    logger: { error: jest.fn(), warning: logWarning },
+    logger: { error: jest.fn(), info: logInfo, warning: logWarning },
 }));
 jest.mock('@navno-app/lib/repos/repo-utils', () => ({
     getRepoConnection: jest.fn(() => ({
@@ -72,10 +73,19 @@ const relocationEntry = (contentId: string, path: string, repoId = childReposito
     repoId,
     branches: ['draft'],
 });
-const mockNodeTree = (initial: Array<{ _id: string; _path: string }>) => {
-    const nodes = new Map(initial.map((node) => [node._id, { ...node }]));
+const mockNodeTree = (initial: Array<{ _id: string; _path: string; _name?: string }>) => {
+    const nodes = new Map(
+        initial.map((node) => [
+            node._id,
+            { ...node, _name: node._name ?? node._path.slice(node._path.lastIndexOf('/') + 1) },
+        ])
+    );
     if (!initial.some((node) => node._path === rootPath)) {
-        nodes.set('site-root-id', { _id: 'site-root-id', _path: rootPath });
+        nodes.set('site-root-id', {
+            _id: 'site-root-id',
+            _path: rootPath,
+            _name: rootPath.slice(rootPath.lastIndexOf('/') + 1),
+        });
     }
     getNode.mockImplementation(
         (key) =>
@@ -103,6 +113,7 @@ const mockNodeTree = (initial: Array<{ _id: string; _path: string }>) => {
                 entry._path = target + entry._path.slice(sourcePath.length);
             }
         });
+        node._name = target.slice(target.lastIndexOf('/') + 1);
         return true;
     });
     return nodes;
@@ -788,6 +799,72 @@ describe('curated export import', () => {
         }
     );
 
+    it('renames an unselected target occupant with force and returns its new name', () => {
+        const targetPath = `${rootPath}/new`;
+        const nodes = mockNodeTree([
+            { _id: 'selected-id', _path: `${rootPath}/old` },
+            { _id: 'occupant-id', _path: targetPath },
+            { _id: 'suffix-id', _path: `${rootPath}/new-lokal-occupant` },
+        ]);
+        const response = post(
+            importRequest({
+                action: 'prepare-project-import',
+                repository: childRepository,
+                branch: 'draft',
+                allowLocalRestructure: true,
+                entries: [relocationEntry('selected-id', targetPath)],
+            })
+        );
+
+        expect(response).toMatchObject({
+            status: 200,
+            body: {
+                renamedOccupants: [
+                    {
+                        contentId: 'occupant-id',
+                        oldPath: targetPath,
+                        newName: 'new-lokal-occupant-2',
+                    },
+                ],
+            },
+        });
+        expect(moveNode).toHaveBeenNthCalledWith(1, {
+            source: 'occupant-id',
+            target: `${rootPath}/new-lokal-occupant-2`,
+        });
+        expect(moveNode).toHaveBeenNthCalledWith(2, {
+            source: 'selected-id',
+            target: targetPath,
+        });
+        expect(nodes.get('occupant-id')?._path).toBe(`${rootPath}/new-lokal-occupant-2`);
+        expect(nodes.get('selected-id')?._path).toBe(targetPath);
+        expect(logInfo).toHaveBeenCalledWith(
+            `Renamed local occupant in ${childRepository}:draft: occupant-id ${targetPath} -> new-lokal-occupant-2`
+        );
+        expect(deleteNode).not.toHaveBeenCalled();
+    });
+
+    it('moves unselected local descendants along with their selected parent with force', () => {
+        const nodes = mockNodeTree([
+            { _id: 'parent-id', _path: `${rootPath}/old` },
+            { _id: 'local-child-id', _path: `${rootPath}/old/child` },
+        ]);
+        const response = post(
+            importRequest({
+                action: 'prepare-project-import',
+                repository: childRepository,
+                branch: 'draft',
+                allowLocalRestructure: true,
+                entries: [relocationEntry('parent-id', `${rootPath}/new`)],
+            })
+        );
+
+        expect(response.status).toBe(200);
+        expect(nodes.get('parent-id')?._path).toBe(`${rootPath}/new`);
+        expect(nodes.get('local-child-id')?._path).toBe(`${rootPath}/new/child`);
+        expect(deleteNode).not.toHaveBeenCalled();
+    });
+
     it.each(['prepare-project-import', 'normalize-import-paths'])(
         'never treats a preexisting suffix occupant as cleanup data during %s',
         (action) => {
@@ -1016,7 +1093,7 @@ describe('curated export import', () => {
         ]);
         const response = post(
             importRequest({
-                action: 'normalize-import-paths',
+                action: 'prepare-project-import',
                 repository: childRepository,
                 branch: 'draft',
                 entries: [
@@ -1036,6 +1113,7 @@ describe('curated export import', () => {
         });
         expect(nodes.get('first-id')?._path).toBe(`${rootPath}/x`);
         expect(nodes.get('second-id')?._path).toBe(`${rootPath}/occupied-target`);
+        expect(response.body.renamedOccupants).toEqual([]);
         expect(deleteNode).not.toHaveBeenCalled();
     });
 

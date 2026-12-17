@@ -54,6 +54,7 @@ type RequestBody = {
     branch?: CuratedBranch;
     entries?: ImportEntry[];
     expectations?: CuratedTargetExpectation[];
+    allowLocalRestructure?: boolean;
 };
 
 type LayersLoginBean = {
@@ -187,6 +188,13 @@ const validateRequest = (body: RequestBody) => {
         throw new Error('Invalid request object');
     }
     if (
+        (body.allowLocalRestructure !== undefined &&
+            typeof body.allowLocalRestructure !== 'boolean') ||
+        (body.allowLocalRestructure === true && body.action !== 'prepare-project-import')
+    ) {
+        throw new Error('Invalid allowLocalRestructure option');
+    }
+    if (
         (body.repository !== undefined && !isCuratedRepository(body.repository)) ||
         (body.branch !== undefined && !isCuratedBranch(body.branch))
     ) {
@@ -230,7 +238,8 @@ const assertContentOwnership = (
 const getSelectedDescendantIds = (
     connection: ReturnType<typeof getRepoConnection>,
     content: RepoNode<Content>,
-    selectedIds: Set<string>
+    selectedIds: Set<string>,
+    allowUnselected: boolean
 ) => {
     const result = connection.findChildren({
         parentKey: content._id,
@@ -253,6 +262,10 @@ const getSelectedDescendantIds = (
     }
     const ids = new Set<string>();
     result.hits.forEach(({ id }) => {
+        // Local content outside the selection moves along with its parent, as in a normal XP move
+        if (allowUnselected && !selectedIds.has(id)) {
+            return;
+        }
         if (!selectedIds.has(id) || ids.has(id) || id === content._id) {
             throw new Error(
                 `Cannot relocate ${content._id}: unselected or inconsistent descendant ${id}`
@@ -458,6 +471,14 @@ type Relocation = {
     affected: Array<{ contentId: string; targetPath: string }>;
 };
 
+type OccupantRename = {
+    contentId: string;
+    oldPath: string;
+    newPath: string;
+    newName: string;
+    affected: Array<{ contentId: string; targetPath: string }>;
+};
+
 const orderRelocationEntries = (entries: RelocationEntry[]) => {
     const entriesById = new Map(entries.map((entry) => [entry.contentId, entry]));
     const sourceIds = new Map<string, string>();
@@ -514,12 +535,14 @@ const planImportRelocations = (
     connection: ReturnType<typeof getRepoConnection>,
     branch: CuratedBranch,
     entries: ImportEntry[],
-    allowMissing: boolean
+    allowMissing: boolean,
+    allowLocalRestructure: boolean
 ) => {
     connection.refresh('SEARCH');
     const selectedIds = new Set(entries.map(({ contentId }) => contentId));
     const positions = new Map<string, string>();
     const idsAtPaths = new Map<string, string>();
+    const targetPaths = new Set<string>();
     const selected = entries.map((entry) => {
         const content = connection.get<Content>(entry.contentId);
         assertContentOwnership(content, entry.contentId);
@@ -533,12 +556,22 @@ const planImportRelocations = (
             positions.set(entry.contentId, content._path);
             idsAtPaths.set(content._path, entry.contentId);
         }
+        targetPaths.add(entry.paths[branch]!);
         return { contentId: entry.contentId, targetPath: entry.paths[branch]!, content };
     });
+    const vacatedPaths = new Set<string>();
+    const renamedOccupantsAtPaths = new Map<string, string>();
     const occupantAt = (path: string) => {
         const selectedId = idsAtPaths.get(path);
         if (selectedId) {
             return selectedId;
+        }
+        const renamedOccupantId = renamedOccupantsAtPaths.get(path);
+        if (renamedOccupantId) {
+            return renamedOccupantId;
+        }
+        if (vacatedPaths.has(path)) {
+            return null;
         }
         const node = connection.get<Content>(path);
         if (path !== '/content') {
@@ -548,13 +581,58 @@ const planImportRelocations = (
         return node && !selectedIds.has(node._id) ? node._id : null;
     };
     const relocations: Relocation[] = [];
+    const occupantRenames: OccupantRename[] = [];
     const deferredRelocations: string[] = [];
     orderRelocationEntries(selected).forEach((entry) => {
         const occupant = occupantAt(entry.targetPath);
         if (occupant && occupant !== entry.contentId) {
-            throw new Error(
-                `Cannot relocate ${entry.contentId}: target ${entry.targetPath} is occupied by ${occupant}; no content will be deleted`
-            );
+            if (!allowLocalRestructure || selectedIds.has(occupant)) {
+                throw new Error(
+                    `Cannot relocate ${entry.contentId}: target ${entry.targetPath} is occupied by ${occupant}; no content will be deleted`
+                );
+            }
+            const node = connection.get<Content>(occupant);
+            assertContentOwnership(node, occupant, entry.targetPath);
+            if (!node) {
+                throw new Error(`Could not find local occupant ${occupant} at ${entry.targetPath}`);
+            }
+            const parentPath = getParentPath(entry.targetPath);
+            const baseName = `${node._name}-lokal-${node._id.slice(0, 8)}`;
+            let newName = baseName;
+            let suffix = 2;
+            let newPath = `${parentPath}/${newName}`;
+            while (
+                targetPaths.has(newPath) ||
+                renamedOccupantsAtPaths.has(newPath) ||
+                connection.get<Content>(newPath)
+            ) {
+                newName = `${baseName}-${suffix}`;
+                suffix += 1;
+                newPath = `${parentPath}/${newName}`;
+            }
+            const affected: OccupantRename['affected'] = [];
+            positions.forEach((path, contentId) => {
+                if (path === entry.targetPath || path.startsWith(`${entry.targetPath}/`)) {
+                    affected.push({
+                        contentId,
+                        targetPath: `${newPath}${path.slice(entry.targetPath.length)}`,
+                    });
+                }
+            });
+            vacatedPaths.add(entry.targetPath);
+            renamedOccupantsAtPaths.set(newPath, occupant);
+            affected.forEach(({ contentId, targetPath }) => {
+                idsAtPaths.delete(positions.get(contentId)!);
+                positions.set(contentId, targetPath);
+                idsAtPaths.set(targetPath, contentId);
+            });
+            occupantRenames.push({
+                contentId: occupant,
+                oldPath: entry.targetPath,
+                newPath,
+                newName,
+                affected,
+            });
         }
         const sourcePath = positions.get(entry.contentId);
         if (!entry.content || !sourcePath || sourcePath === entry.targetPath) {
@@ -563,7 +641,7 @@ const planImportRelocations = (
         if (entry.targetPath.startsWith(`${sourcePath}/`)) {
             throw new Error(`Cannot move ${entry.contentId} into its own subtree`);
         }
-        getSelectedDescendantIds(connection, entry.content, selectedIds);
+        getSelectedDescendantIds(connection, entry.content, selectedIds, allowLocalRestructure);
         if (!occupantAt(getParentPath(entry.targetPath))) {
             if (!allowMissing) {
                 throw new Error(
@@ -605,14 +683,15 @@ const planImportRelocations = (
             );
         }
     });
-    return { relocations, deferredRelocations, selectedIds };
+    return { relocations, deferredRelocations, selectedIds, occupantRenames };
 };
 
 const relocateImportPaths = (
     repository: string,
     branch: CuratedBranch,
     entries: ImportEntry[],
-    allowMissing: boolean
+    allowMissing: boolean,
+    allowLocalRestructure = false
 ) => {
     if (
         !isCuratedRepository(repository) ||
@@ -626,7 +705,46 @@ const relocateImportPaths = (
     return runInContext({ repository, branch, asAdmin: true }, () => {
         const connection = getRepoConnection({ repoId: repository, branch, asAdmin: true });
         // Validate every planned subtree effect before starting XP's non-transactional moves.
-        const plan = planImportRelocations(connection, branch, entries, allowMissing);
+        const plan = planImportRelocations(
+            connection,
+            branch,
+            entries,
+            allowMissing,
+            allowLocalRestructure
+        );
+        plan.occupantRenames
+            .slice()
+            .sort((left, right) => right.oldPath.length - left.oldPath.length)
+            .forEach((rename) => {
+                connection.refresh('SEARCH');
+                const occupant = connection.get<Content>(rename.contentId);
+                assertContentOwnership(occupant, rename.contentId, rename.oldPath);
+                if (!occupant || connection.get<Content>(rename.newPath)) {
+                    throw new Error(
+                        `Local occupant changed before rename: ${rename.contentId} at ${rename.oldPath}`
+                    );
+                }
+                if (
+                    !connection.move({
+                        source: rename.contentId,
+                        target: rename.newPath,
+                    })
+                ) {
+                    throw new Error(`Could not rename local occupant ${rename.contentId}`);
+                }
+                rename.affected.forEach(({ contentId, targetPath }) => {
+                    const moved = connection.get<Content>(contentId);
+                    assertContentOwnership(moved, contentId, targetPath);
+                    if (!moved) {
+                        throw new Error(
+                            `Selected content disappeared while renaming local occupant ${rename.contentId}`
+                        );
+                    }
+                });
+                logger.info(
+                    `Renamed local occupant in ${repository}:${branch}: ${rename.contentId} ${rename.oldPath} -> ${rename.newName}`
+                );
+            });
         plan.relocations.forEach((relocation) => {
             connection.refresh('SEARCH');
             const content = connection.get<Content>(relocation.contentId);
@@ -645,7 +763,12 @@ const relocateImportPaths = (
             if (target || !parent) {
                 throw new Error(`Destination changed before relocation of ${relocation.contentId}`);
             }
-            const descendants = getSelectedDescendantIds(connection, content, plan.selectedIds);
+            const descendants = getSelectedDescendantIds(
+                connection,
+                content,
+                plan.selectedIds,
+                allowLocalRestructure
+            );
             if (
                 descendants.size !== relocation.affected.length - 1 ||
                 relocation.affected.some(
@@ -669,6 +792,11 @@ const relocateImportPaths = (
         return {
             relocatedPaths: plan.relocations.length,
             deferredRelocations: plan.deferredRelocations,
+            renamedOccupants: plan.occupantRenames.map(({ contentId, oldPath, newName }) => ({
+                contentId,
+                oldPath,
+                newName,
+            })),
         };
     });
 };
@@ -676,12 +804,14 @@ const relocateImportPaths = (
 const prepareProjectImport = (
     repository: string,
     branch: CuratedBranch,
-    entries: ImportEntry[]
+    entries: ImportEntry[],
+    allowLocalRestructure: boolean
 ) => {
-    const result = relocateImportPaths(repository, branch, entries, true);
+    const result = relocateImportPaths(repository, branch, entries, true, allowLocalRestructure);
     return {
         relocatedInheritedCollisions: result.relocatedPaths,
         deferredRelocations: result.deferredRelocations,
+        renamedOccupants: result.renamedOccupants,
     };
 };
 
@@ -893,7 +1023,15 @@ const runImportAction = (body: RequestBody) => {
         isCuratedBranch(body.branch) &&
         Array.isArray(body.entries)
     ) {
-        return jsonResponse(200, prepareProjectImport(body.repository, body.branch, body.entries));
+        return jsonResponse(
+            200,
+            prepareProjectImport(
+                body.repository,
+                body.branch,
+                body.entries,
+                body.allowLocalRestructure === true
+            )
+        );
     }
     if (
         body.action === 'normalize-import-paths' &&

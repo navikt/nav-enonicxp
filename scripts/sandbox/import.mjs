@@ -284,6 +284,7 @@ const main = async () => {
                 exportDirectory,
                 sandbox: options.target,
                 auth: targetAuth,
+                allowLocalRestructure: options.force === true,
             });
             assertLocalTargetProcess(options.target);
             if (projectIcons.length > 0) {
