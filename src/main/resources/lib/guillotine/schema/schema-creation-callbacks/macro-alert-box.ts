@@ -1,25 +1,46 @@
 import macroLib from '/lib/guillotine/macro';
 import { CreationCallback } from '../../utils/creation-callback-utils';
 import { decode } from '/assets/html-entities/2.5.2/lib';
+import { logger } from '../../../utils/logging';
 
 const htmlTag = /<\/?[a-z][\w:-]*[\s/>]/i;
+const openingMarkerParagraphEnd = /^\s*(?:<br\s*\/?>\s*)*<\/p>/i;
+const closingMarkerParagraphStart = /<p(?:\s[^>]*)?>(?:\s|&nbsp;|<br\s*\/?>)*$/i;
+
+const prepareAlertBoxBodyHtml = (body: string): string => {
+    // XP takes everything between short code [alert-box] and [/alert-box] as the body.
+    // Wrong: <p>[alert-box]</p><p>Content</p><p><br>[/alert-box]</p>
+    // Correct: </p><p>Content</p><p><br>
+    const bodyWithoutOpeningWrapper = body.replace(openingMarkerParagraphEnd, '');
+    const bodyWithoutMarkerWrappers = bodyWithoutOpeningWrapper
+        .replace(closingMarkerParagraphStart, '')
+        .trim();
+
+    // If there are already HTML tags in the body, we assume it was entered directly
+    // in the HtmlArea and do not decode it.
+    if (htmlTag.test(bodyWithoutMarkerWrappers)) {
+        return bodyWithoutMarkerWrappers;
+    }
+
+    const decodedBody = decode(bodyWithoutMarkerWrappers);
+    return htmlTag.test(decodedBody) ? decodedBody : bodyWithoutMarkerWrappers;
+};
 
 export const macroAlertboxCallback: CreationCallback = (context, params) => {
     params.fields.body.resolve = (env) => {
-        // XP extracts the text between the macro delimiters, including any partial paragraphs
-        // that wrapped the delimiters. Remove those without touching complete paragraphs.
-        const body = (env.source.body as string | null | undefined)
-            ?.replace(/^\s*(?:<br\s*\/?>\s*)*<\/p>/i, '')
-            .replace(/<p(?:\s[^>]*)?>(?:\s|&nbsp;|<br\s*\/?>)*$/i, '')
-            .trim();
-
-        if (!body) {
+        const body: unknown = env.source.body;
+        if (body === null || body === undefined) {
             return body;
         }
+        if (typeof body !== 'string') {
+            logger.warning(`Expected a string for alert-box macro body, got ${typeof body}`);
+            return null;
+        }
 
-        // The macro editor entity-encodes its HTML. Do not decode entities in raw HtmlArea markup.
-        const decodedBody = htmlTag.test(body) ? body : decode(body);
-        const html = htmlTag.test(decodedBody) ? decodedBody : body;
+        const html = prepareAlertBoxBodyHtml(body);
+        if (!html) {
+            return html;
+        }
 
         const processedHtml = macroLib.processHtml({
             type: 'server',
