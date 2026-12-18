@@ -3,7 +3,7 @@
 <head>
     <title>NAV Enonic XP admin scripts</title>
     <!-- Explicit url, so the refresh does not start the job again with the ?cmd= parameter -->
-    <meta data-th-if="${hasRunningJobs}" http-equiv="refresh" data-th-content="|10; url=${actionUrl}/|">
+    <meta data-th-if="${hasRunningJobs}" http-equiv="refresh" data-th-content="|10; url=${refreshUrl}|">
     <style>
         body { font-family: system-ui, sans-serif; font-size: 14px; color: #23262a; margin: 2rem; max-width: 72rem; }
         h1 { font-size: 1.5rem; margin: 0 0 1rem; }
@@ -22,6 +22,7 @@
         .status-running { background: #e6f0fb; color: #0b4a8b; }
         .status-failed { background: #fbe7e6; color: #a1150f; }
         .status-aborted { background: #eceef0; color: #4a515b; }
+        .actions { display: flex; gap: 0.5rem; align-items: center; }
         .message { padding: 0.6rem 0.75rem; background: #fff6e0; border-left: 3px solid #c77300; margin-bottom: 1rem; }
         details { margin-top: 0.4rem; }
         summary { cursor: pointer; color: #0b4a8b; }
@@ -32,6 +33,43 @@
 <body>
 <h1>Webapp</h1>
 <p class="message" data-th-if="${message}" data-th-text="${message}"></p>
+<div class="message" data-th-if="${confirmation}">
+    <p><strong data-th-text="|Bekreft: ${confirmation.description}|"></strong></p>
+    <p data-th-text="${confirmation.text}"></p>
+    <p data-th-if="${confirmation.runningTask}">
+        <span class="status status-running">Kjører</span>
+        <span data-th-text="${confirmation.runningTask}"></span>
+        <span class="meta" data-th-if="${confirmation.progress}" data-th-text="|· ${confirmation.progress}|"></span>
+        <span class="meta">· Siden oppdateres automatisk.</span>
+    </p>
+    <div data-th-if="${confirmation.lastRun}">
+        <span class="meta">Siste kjøring:</span>
+        <span data-th-class="|status status-${confirmation.lastRun.statusKey}|" data-th-text="${confirmation.lastRun.statusText}"></span>
+        <span class="meta"><time data-th-datetime="${confirmation.lastRun.startedAt}" data-th-text="${confirmation.lastRun.startedAt}"></time></span>
+        <pre class="summary" data-th-if="${confirmation.lastRun.summary}" data-th-text="${confirmation.lastRun.summary}"></pre>
+    </div>
+    <details data-th-if="${confirmation.result}" data-th-open="${confirmation.lastRun == null}">
+        <summary>
+            <span class="meta">Siste prøvekjøring:</span>
+            <span data-th-class="|status status-${confirmation.result.statusKey}|" data-th-text="${confirmation.result.statusText}"></span>
+            <span class="meta"><time data-th-datetime="${confirmation.result.startedAt}" data-th-text="${confirmation.result.startedAt}"></time></span>
+        </summary>
+        <pre class="summary" data-th-if="${confirmation.result.summary}" data-th-text="${confirmation.result.summary}"></pre>
+    </details>
+    <p data-th-if="${confirmation.result == null and confirmation.runningTask == null}" class="meta">Ingen prøvekjøring funnet.</p>
+    <p data-th-if="${confirmation.blockedReason}"><strong data-th-text="${confirmation.blockedReason}"></strong></p>
+    <div class="actions">
+        <form data-th-action="${actionUrl}" method="get">
+            <input type="hidden" name="cmd" data-th-value="${confirmation.cmd}">
+            <input type="hidden" name="confirm" value="true">
+            <button type="submit" data-th-disabled="${confirmation.blockedReason != null or confirmation.runningTask != null}">Bekreft og kjør</button>
+        </form>
+        <form data-th-action="${actionUrl}" method="get">
+            <button type="submit" name="cmd" data-th-value="${confirmation.dryRunCmd}" data-th-disabled="${confirmation.runningTask != null}">Prøvekjør</button>
+        </form>
+        <a data-th-href="|${actionUrl}/|">Lukk</a>
+    </div>
+</div>
 <table>
     <colgroup>
         <col class="job">
@@ -60,7 +98,7 @@
             <div data-th-if="${cmd.lastScheduledRun}" class="meta">
                 Startet automatisk <time data-th-datetime="${cmd.lastScheduledRun}" data-th-text="${cmd.lastScheduledRun}"></time>
             </div>
-            <span data-th-if="${!cmd.lastResult and !cmd.lastScheduledRun}" class="meta">Ikke kjørt</span>
+            <span data-th-if="${cmd.lastResult == null and cmd.lastScheduledRun == null}" class="meta">Ikke kjørt</span>
             <div data-th-if="${cmd.lastResult}">
                 <div class="last-run">
                     <span data-th-class="|status status-${cmd.lastResult.statusKey}|" data-th-text="${cmd.lastResult.statusText}"></span>
@@ -79,7 +117,7 @@
         </td>
         <td>
             <form data-th-action="${actionUrl}" method="get">
-                <button type="submit" name="cmd" data-th-value="${cmd.cmd}" data-th-disabled="${cmd.isRunning}">Kjør</button>
+                <button type="submit" name="cmd" data-th-value="${cmd.cmd}" data-th-disabled="${cmd.isDisabled}">Kjør</button>
             </form>
         </td>
     </tr>
@@ -106,7 +144,8 @@
 <p data-th-if="${!hasObsoleteJobs}" class="meta">Ingen kjente utdaterte scheduler-jobber finnes.</p>
 
 <script th:inline="javascript">
-    window.history.replaceState({}, document.title, window.location.pathname);
+    // Removes parameters that would start a job again on reload, but keeps an open confirmation
+    window.history.replaceState({}, document.title, /*[[${refreshUrl}]]*/ window.location.pathname);
     document.querySelectorAll('time[datetime]').forEach((element) => {
         const date = new Date(element.getAttribute('datetime'));
         const options = { timeZone: 'Europe/Oslo' };

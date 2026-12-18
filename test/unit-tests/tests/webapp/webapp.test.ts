@@ -11,6 +11,8 @@ const mockRunJobWithResult = jest.fn();
 const mockGetUser = jest.fn();
 const mockGetScheduleDescription = jest.fn();
 const mockRunOfficeFetchTask = jest.fn();
+const mockRunSchedulerCleanup = jest.fn();
+const mockRunXp8Migration = jest.fn();
 
 jest.mock(
     '/lib/thymeleaf',
@@ -63,12 +65,15 @@ jest.mock('@navno-app/lib/scheduling/schedule-description', () => ({
     getScheduleDescription: mockGetScheduleDescription,
 }));
 jest.mock('@navno-app/lib/scheduling/schedule-cleanup', () => ({
-    runSchedulerCleanup: jest.fn(),
+    runSchedulerCleanup: mockRunSchedulerCleanup,
 }));
 jest.mock('@navno-app/lib/reporting/NAVOccurrences', () => ({ NAVOccurences: jest.fn() }));
 jest.mock('@navno-app/lib/archiving/archive-old-news', () => ({ archiveOldNews: jest.fn() }));
 jest.mock('@navno-app/lib/scheduling/manage-scheduled-jobs', () => ({
     manageScheduledJobs: mockManageScheduledJobs,
+}));
+jest.mock('@navno-app/lib/xp8-migration/run-xp8-migration', () => ({
+    runXp8Migration: mockRunXp8Migration,
 }));
 jest.mock('@navno-app/lib/curated-export/source/access', () => ({
     handleCuratedExportRequest: mockHandleCuratedExportRequest,
@@ -94,7 +99,11 @@ beforeEach(() => {
     mockListTasks.mockReturnValue([]);
     mockGetJobResult.mockReturnValue(null);
     mockGetScheduleDescription.mockReturnValue(null);
-    mockGetUser.mockReturnValue({ displayName: 'Ola Nordmann', login: 'ola' });
+    mockGetUser.mockReturnValue({
+        displayName: 'Ola Nordmann',
+        login: 'ola',
+        key: 'user:system:ola',
+    });
     mockManageScheduledJobs.mockReturnValue({
         selectedJobs: [],
         missingJobNames: [],
@@ -235,6 +244,178 @@ describe('Webapp actions', () => {
         const { callback } = mockRunJobWithResult.mock.calls[0][0];
 
         expect(callback).toThrow('Importen ble hoppet over: NORG ga 0 kontorer');
+    });
+
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+
+    const mockResults = (results: Record<string, unknown>) =>
+        mockGetJobResult.mockImplementation((jobName: string) => results[jobName] ?? null);
+
+    const okDryRun = (finishedHoursAgo: number) => ({
+        status: 'ok',
+        startedAt: hoursAgo(finishedHoursAgo + 1),
+        finishedAt: hoursAgo(finishedHoursAgo),
+        summary: '0 av 71296 noder',
+    });
+
+    test('asks for confirmation and shows the last dry run before running the XP 8 job', () => {
+        mockResults({ xp8SaveBlockersDryRun: okDryRun(1) });
+
+        get(request({ cmd: 'xp8SaveBlockersFix' }));
+
+        expect(mockExecuteFunction).not.toHaveBeenCalled();
+        const { confirmation } = mockRender.mock.lastCall?.[1];
+        expect(confirmation.cmd).toBe('xp8SaveBlockersFix');
+        expect(confirmation.dryRunCmd).toBe('xp8SaveBlockersDryRun');
+        expect(confirmation.blockedReason).toBeNull();
+        expect(confirmation.result.summary).toBe('0 av 71296 noder');
+    });
+
+    test('lists only the XP 8 job, not its dry run', () => {
+        get(request());
+
+        const cmdNames = mockRender.mock.lastCall?.[1].cmds.map((cmd: { cmd: string }) => cmd.cmd);
+        expect(cmdNames).toContain('xp8SaveBlockersFix');
+        expect(cmdNames).not.toContain('xp8SaveBlockersDryRun');
+    });
+
+    test.each([
+        ['there is no dry run', {}],
+        [
+            'the dry run failed',
+            { xp8SaveBlockersDryRun: { ...okDryRun(1), status: 'failed' } },
+        ],
+        ['the dry run is older than 24 hours', { xp8SaveBlockersDryRun: okDryRun(25) }],
+        [
+            'the job has run after the dry run',
+            {
+                xp8SaveBlockersDryRun: okDryRun(3),
+                xp8SaveBlockersFix: { status: 'ok', startedAt: hoursAgo(2) },
+            },
+        ],
+    ])('does not run the XP 8 job when %s', (_, results) => {
+        mockResults(results);
+
+        get(request({ cmd: 'xp8SaveBlockersFix' }));
+        expect(mockRender.mock.lastCall?.[1].confirmation.blockedReason).toEqual(
+            expect.any(String)
+        );
+
+        get(request({ cmd: 'xp8SaveBlockersFix', confirm: 'true' }));
+        expect(mockExecuteFunction).not.toHaveBeenCalled();
+        expect(mockRender.mock.lastCall?.[1].message).toContain('Jobben ble ikke startet');
+    });
+
+    test('runs the XP 8 job after a recent dry run, with the current user and a longer summary', () => {
+        mockResults({ xp8SaveBlockersDryRun: okDryRun(23) });
+
+        get(request({ cmd: 'xp8SaveBlockersFix', confirm: 'true' }));
+        mockExecuteFunction.mock.calls[0][0].func();
+        mockRunJobWithResult.mock.calls[0][0].callback();
+
+        expect(mockRunJobWithResult.mock.calls[0][0]).toMatchObject({
+            jobName: 'xp8SaveBlockersFix',
+            maxSummaryLength: 6000,
+        });
+        expect(mockRunXp8Migration).toHaveBeenCalledWith({
+            dryRun: false,
+            userKey: 'user:system:ola',
+        });
+        // Stays on the confirmation page, which follows the run
+        expect(mockRender.mock.lastCall?.[1].confirmation.cmd).toBe('xp8SaveBlockersFix');
+    });
+
+    test.each([
+        ['after the last dry run', 2, 'Feil: 0'],
+        ['before the last dry run', 5, null],
+    ])('shows the last run of the XP 8 job when it started %s', (_, startedHoursAgo, expected) => {
+        mockResults({
+            xp8SaveBlockersDryRun: okDryRun(3),
+            xp8SaveBlockersFix: {
+                status: 'ok',
+                startedAt: hoursAgo(startedHoursAgo),
+                summary: 'Feil: 0',
+            },
+        });
+
+        get(request({ cmd: 'xp8SaveBlockersFix' }));
+
+        expect(mockRender.mock.lastCall?.[1].confirmation.lastRun?.summary ?? null).toBe(expected);
+    });
+
+    test('does not start the XP 8 job while its dry run is running', () => {
+        mockResults({ xp8SaveBlockersDryRun: okDryRun(1) });
+        mockListTasks.mockReturnValue([
+            {
+                description: 'XP 8: prøvekjør retting av nodenavn og innhold XP 8 ikke godtar',
+                state: 'RUNNING',
+                progress: { info: '', current: 0, total: 0 },
+            },
+        ]);
+
+        get(request({ cmd: 'xp8SaveBlockersFix', confirm: 'true' }));
+
+        expect(mockExecuteFunction).not.toHaveBeenCalled();
+        expect(mockRender.mock.lastCall?.[1].message).toContain('Jobben kjører allerede');
+    });
+
+    test('stays on the confirmation page while the started dry run runs', () => {
+        const runningDryRun = {
+            description: 'XP 8: prøvekjør retting av nodenavn og innhold XP 8 ikke godtar',
+            state: 'WAITING',
+            progress: { info: 'Nodenavn', current: 0, total: 0 },
+        };
+        mockResults({ xp8SaveBlockersDryRun: okDryRun(1) });
+        mockListTasks.mockReturnValueOnce([]).mockReturnValue([runningDryRun]);
+
+        get(request({ cmd: 'xp8SaveBlockersDryRun' }));
+
+        expect(mockExecuteFunction).toHaveBeenCalledTimes(1);
+        const model = mockRender.mock.lastCall?.[1];
+        expect(model.confirmation).toMatchObject({
+            cmd: 'xp8SaveBlockersFix',
+            runningTask: runningDryRun.description,
+            progress: 'Nodenavn',
+            result: null,
+        });
+        expect(model.hasRunningJobs).toBe(true);
+        expect(model.refreshUrl).toContain('?cmd=xp8SaveBlockersFix');
+    });
+
+    test('keeps the XP 8 job button enabled while its dry run runs, so the progress can be opened', () => {
+        mockListTasks.mockReturnValue([
+            {
+                description: 'XP 8: prøvekjør retting av nodenavn og innhold XP 8 ikke godtar',
+                state: 'RUNNING',
+                progress: { info: '', current: 0, total: 0 },
+            },
+            {
+                description: 'Oppretter scheduler-jobs for prepublish/unpublish',
+                state: 'RUNNING',
+                progress: { info: '', current: 0, total: 0 },
+            },
+        ]);
+
+        get(request());
+
+        const cmds: { cmd: string; isRunning: boolean; isDisabled: boolean }[] =
+            mockRender.mock.lastCall?.[1].cmds;
+        expect(cmds.find((cmd) => cmd.cmd === 'xp8SaveBlockersFix')).toMatchObject({
+            isRunning: true,
+            isDisabled: false,
+        });
+        expect(cmds.find((cmd) => cmd.cmd === 'updatePrepublishJobs')).toMatchObject({
+            isRunning: true,
+            isDisabled: true,
+        });
+    });
+
+    test('does not pass the user to other jobs', () => {
+        get(request({ cmd: 'schedulerCleanup' }));
+        mockExecuteFunction.mock.calls[0][0].func();
+        mockRunJobWithResult.mock.calls[0][0].callback();
+
+        expect(mockRunSchedulerCleanup).toHaveBeenCalledWith();
     });
 });
 

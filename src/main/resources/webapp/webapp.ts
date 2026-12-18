@@ -2,6 +2,7 @@ import { Request } from '@enonic-types/core';
 import * as taskLib from '/lib/xp/task';
 import * as authLib from '/lib/xp/auth';
 import { TaskInfo } from '@enonic-types/lib-task';
+import type { UserKey } from '/lib/xp/auditlog';
 import thymeleafLib from '/lib/thymeleaf';
 import { runOfficeFetchTask } from '../lib/office-pages/office-tasks';
 import { runInContext } from '../lib/context/run-in-context';
@@ -25,6 +26,7 @@ import {
     storeJobResult,
 } from '../lib/jobs/job-results';
 import { getScheduleDescription } from '../lib/scheduling/schedule-description';
+import { runXp8Migration } from '../lib/xp8-migration/run-xp8-migration';
 
 type Action = {
     description: string;
@@ -32,8 +34,19 @@ type Action = {
     relatedTasks?: string[];
     // Name of the scheduler job which runs this job automatically
     scheduleName?: string;
+    // XP7: only used by the XP 8 fix job. Remove with it, unless another job needs a confirmation step.
+    // Asks for confirmation before the job starts, showing the last result of a dry run job. With
+    // maxDryRunAgeHours, the job only starts after a recent dry run which succeeded.
+    confirmation?: { text: string; dryRunCmd: string; maxDryRunAgeHours?: number };
+    // XP7: only used by the XP 8 dry run, which is started from the fix job's confirmation.
+    isHidden?: boolean;
+    // Overrides the default max length of the stored summary
+    maxSummaryLength?: number;
 } & (
     | { callback: () => any }
+    // XP7: only used by the XP 8 fix job. Remove with it.
+    // For jobs which record the user in the audit log
+    | { callbackWithUser: (userKey?: UserKey) => any }
     // For jobs which store their own result, from a task in relatedTasks
     | { startJob: (startedBy: string) => void }
 );
@@ -66,6 +79,12 @@ const requestSitemapAndWaitForResult = (startedBy: string) => {
 };
 
 const view = resolve('webapp.html');
+
+// XP7: the XP 8 migration job. Remove after the XP 8 upgrade.
+// The dry run and the fix block each other through relatedTasks, which match task descriptions
+const XP8_DRY_RUN_DESCRIPTION = 'XP 8: prøvekjør retting av nodenavn og innhold XP 8 ikke godtar';
+const XP8_FIX_DESCRIPTION = 'XP 8: rett nodenavn og innhold XP 8 ikke godtar';
+const XP8_MAX_SUMMARY_LENGTH = 6000;
 
 const validActions: ActionsMap = {
     norg: {
@@ -124,6 +143,25 @@ const validActions: ActionsMap = {
         relatedTasks: ['no.nav.navno:archive-old-news'],
         scheduleName: 'archive-old-news',
     },
+    // XP7: both xp8 actions. Remove after the XP 8 upgrade.
+    xp8SaveBlockersDryRun: {
+        description: XP8_DRY_RUN_DESCRIPTION,
+        relatedTasks: [XP8_FIX_DESCRIPTION],
+        isHidden: true,
+        maxSummaryLength: XP8_MAX_SUMMARY_LENGTH,
+        callbackWithUser: (userKey) => runXp8Migration({ dryRun: true, userKey }),
+    },
+    xp8SaveBlockersFix: {
+        description: XP8_FIX_DESCRIPTION,
+        relatedTasks: [XP8_DRY_RUN_DESCRIPTION],
+        maxSummaryLength: XP8_MAX_SUMMARY_LENGTH,
+        confirmation: {
+            text: 'Jobben endrer innhold i alle repoer og kan ta flere timer. Kjør den utenfor arbeidstid. Først får noder med dekomponert «å» i navnet «a» i stedet; det endrer URL-en til noen få publiserte sider. Deretter rettes innholdet: cache-invalidering utsettes til jobben er ferdig, og da tømmes hele frontend-cachen. Det som publiseres mens jobben kjører, oppdateres ikke i søk eller planlagt publisering.',
+            dryRunCmd: 'xp8SaveBlockersDryRun',
+            maxDryRunAgeHours: 24,
+        },
+        callbackWithUser: (userKey) => runXp8Migration({ dryRun: false, userKey }),
+    },
     ...(!!URLS.SEARCH_API_URL && {
         updateAllSearchNodesExternal: {
             description: 'Oppdater alle dokumenter for eksternt søk',
@@ -147,6 +185,19 @@ const validActions: ActionsMap = {
 
 type Params = {
     cmd: keyof typeof validActions;
+    confirm?: string;
+};
+
+type ConfirmationModel = {
+    cmd: string;
+    description: string;
+    text: string;
+    dryRunCmd: string;
+    blockedReason: string | null;
+    result: ReturnType<typeof getLastResultModel> | null;
+    lastRun: ReturnType<typeof getLastResultModel> | null;
+    runningTask: string | null;
+    progress: string | null;
 };
 
 const accessDeniedResponse = {
@@ -227,42 +278,122 @@ const getUnrecordedScheduledRun = (lastRun?: string, lastResultStartedAt?: strin
     return lastRun;
 };
 
-const renderWebapp = (runningCmd?: string, message?: string) => {
+const renderWebapp = (runningCmd?: string, message?: string, confirmation?: ConfirmationModel) => {
     const { selectedJobs: obsoleteJobs } = runInContext({ asAdmin: true }, () =>
         manageScheduledJobs({ operation: 'list-obsolete' })
     );
 
     const tasks = taskLib.list();
 
-    const cmds = Object.entries(validActions).map(([name, action]) => {
-        const activeTask = getActiveTask(tasks, action);
-        const schedule = action.scheduleName ? getScheduleDescription(action.scheduleName) : null;
-        const lastResult = getLastResultModel(name, activeTask);
-        return {
-            cmd: name,
-            description: action.description,
-            schedule,
-            lastResult,
-            lastScheduledRun: getUnrecordedScheduledRun(schedule?.lastRun, lastResult?.startedAt),
-            progress: activeTask ? getProgressText(activeTask) : null,
-            isRunning: !!activeTask,
-        };
-    });
+    const cmds = Object.entries(validActions)
+        .filter(([, action]) => !action.isHidden)
+        .map(([name, action]) => {
+            const activeTask = getActiveTask(tasks, action);
+            const schedule = action.scheduleName
+                ? getScheduleDescription(action.scheduleName)
+                : null;
+            const lastResult = getLastResultModel(name, activeTask);
+            return {
+                cmd: name,
+                description: action.description,
+                schedule,
+                lastResult,
+                lastScheduledRun: getUnrecordedScheduledRun(
+                    schedule?.lastRun,
+                    lastResult?.startedAt
+                ),
+                progress: activeTask ? getProgressText(activeTask) : null,
+                isRunning: !!activeTask,
+                // Jobs with a confirmation only open it, which shows the progress
+                isDisabled: !!activeTask && !action.confirmation,
+            };
+        });
+
+    const actionUrl = `/webapp/${app.name}`;
 
     const model = {
-        actionUrl: '/webapp/' + app.name,
+        actionUrl,
         cmds,
-        hasRunningJobs: cmds.some((cmd) => cmd.isRunning),
+        hasRunningJobs: cmds.some((cmd) => cmd.isRunning) || !!confirmation?.runningTask,
+        // The confirmation page starts nothing without confirm=true, so it is safe to refresh
+        refreshUrl: confirmation ? `${actionUrl}?cmd=${confirmation.cmd}` : `${actionUrl}/`,
         runningCmd,
         obsoleteJobs,
         hasObsoleteJobs: obsoleteJobs.length > 0,
         message,
+        confirmation,
     };
 
     return {
         body: thymeleafLib.render(view, model),
         contentType: 'text/html; charset=UTF-8',
     };
+};
+
+// XP7: only the XP 8 fix job requires a dry run. Remove with it.
+const getBlockedReason = (
+    cmd: string,
+    { dryRunCmd, maxDryRunAgeHours }: NonNullable<Action['confirmation']>
+) => {
+    if (!maxDryRunAgeHours) {
+        return null;
+    }
+
+    const dryRun = getJobResult(dryRunCmd);
+    if (dryRun?.status !== 'ok' || !dryRun.finishedAt) {
+        return 'Krever en fullført prøvekjøring uten feil.';
+    }
+
+    const dryRunFinishedAt = new Date(dryRun.finishedAt).getTime();
+    if (Date.now() - dryRunFinishedAt > maxDryRunAgeHours * 60 * 60 * 1000) {
+        return `Siste prøvekjøring er eldre enn ${maxDryRunAgeHours} timer. Kjør en ny.`;
+    }
+
+    // A new run needs a new dry run, so the result shown matches what the job will change
+    const lastRun = getJobResult(cmd);
+    if (lastRun && new Date(lastRun.startedAt).getTime() > dryRunFinishedAt) {
+        return 'Jobben er kjørt etter siste prøvekjøring. Kjør en ny.';
+    }
+
+    return null;
+};
+
+// Hidden actions are started from the confirmation page of another action
+const getConfirmingCmd = (cmd: string) =>
+    Object.keys(validActions).find((name) => validActions[name].confirmation?.dryRunCmd === cmd);
+
+// The last run of the job itself, if it started after the last dry run
+const getRunAfterDryRun = (cmd: string, dryRunCmd: string) => {
+    const lastRun = getLastResultModel(cmd);
+    const dryRun = getJobResult(dryRunCmd);
+    if (!lastRun || !dryRun?.finishedAt) {
+        return lastRun;
+    }
+
+    return new Date(lastRun.startedAt) > new Date(dryRun.finishedAt) ? lastRun : null;
+};
+
+// Shows the job or dry run in progress, then their results, so both can be followed from here
+const renderConfirmation = (cmd: string) => {
+    const action = validActions[cmd];
+    if (!action.confirmation) {
+        return renderWebapp();
+    }
+
+    const { text, dryRunCmd } = action.confirmation;
+    const activeTask = getActiveTask(taskLib.list(), action);
+
+    return renderWebapp(undefined, undefined, {
+        cmd,
+        description: action.description,
+        text,
+        dryRunCmd,
+        blockedReason: activeTask ? null : getBlockedReason(cmd, action.confirmation),
+        result: activeTask ? null : getLastResultModel(dryRunCmd),
+        lastRun: activeTask ? null : getRunAfterDryRun(cmd, dryRunCmd),
+        runningTask: activeTask ? activeTask.description : null,
+        progress: activeTask ? getProgressText(activeTask) : null,
+    });
 };
 
 // Prevents bulk jobs from running in parallel if the page is opened more than once.
@@ -279,12 +410,23 @@ export const get = (req: Request) => {
         return accessDeniedResponse;
     }
 
-    const { cmd } = req.params as Params;
+    const { cmd, confirm } = req.params as Params;
 
     const actionToRun = validActions[cmd];
 
+    if (actionToRun?.confirmation && confirm !== 'true') {
+        return renderConfirmation(cmd);
+    }
+
     if (actionToRun && isActionRunning(actionToRun)) {
         return renderWebapp(undefined, `Jobben kjører allerede: ${actionToRun.description}`);
+    }
+
+    if (actionToRun?.confirmation) {
+        const blockedReason = getBlockedReason(cmd, actionToRun.confirmation);
+        if (blockedReason) {
+            return renderWebapp(undefined, `Jobben ble ikke startet: ${blockedReason}`);
+        }
     }
 
     if (actionToRun) {
@@ -300,11 +442,20 @@ export const get = (req: Request) => {
                         : runJobWithResult({
                               jobName: cmd,
                               startedBy,
-                              callback: actionToRun.callback,
+                              maxSummaryLength: actionToRun.maxSummaryLength,
+                              callback: () =>
+                                  'callbackWithUser' in actionToRun
+                                      ? actionToRun.callbackWithUser(user?.key)
+                                      : actionToRun.callback(),
                           })
                 );
             },
         });
+    }
+
+    const confirmingCmd = actionToRun?.confirmation ? cmd : actionToRun && getConfirmingCmd(cmd);
+    if (confirmingCmd) {
+        return renderConfirmation(confirmingCmd);
     }
 
     return renderWebapp(actionToRun ? cmd : undefined);

@@ -83,4 +83,19 @@ describe('Webapp job results', () => {
 
         expect(getJobResult('norg')).toMatchObject({ startedBy: 'kari', summary: 'andre' });
     });
+
+    test('cuts long summaries at the given length', () => {
+        const summary = 'x'.repeat(2500);
+
+        runJobWithResult({ jobName: 'norg', startedBy: 'ola', callback: () => summary });
+        expect(getJobResult('norg')?.summary).toBe(`${'x'.repeat(2000)}…`);
+
+        runJobWithResult({
+            jobName: 'xp8',
+            startedBy: 'ola',
+            callback: () => summary,
+            maxSummaryLength: 6000,
+        });
+        expect(getJobResult('xp8')?.summary).toBe(summary);
+    });
 });

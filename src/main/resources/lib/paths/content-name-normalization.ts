@@ -23,7 +23,7 @@ type NameNode = {
 const getParentPath = (path: string) => path.substring(0, path.lastIndexOf('/'));
 
 // Adds -2, -3 etc if a sibling already has the name
-const getAvailableName = (repo: RepoConnection, parentPath: string, name: string) => {
+export const getAvailableName = (repo: RepoConnection, parentPath: string, name: string) => {
     let candidate = name;
     let suffix = 2;
     while (repo.exists(`${parentPath}/${candidate}`)) {
@@ -32,6 +32,10 @@ const getAvailableName = (repo: RepoConnection, parentPath: string, name: string
     }
     return candidate;
 };
+
+// The name the listener below ends up giving content with this name
+export const getNormalizedContentName = (name: string) =>
+    VALID_NAME_PATTERN.test(name) ? name : commonLib.sanitize(name);
 
 export const normalizeContentName = (repo: RepoConnection, nodeId: string) => {
     const node = repo.get<NameNode>(nodeId);
