@@ -65,12 +65,11 @@ const attemptDraftUpdate = (
                 },
             });
         } catch (e) {
+            const error = e as { stack?: string } | null | undefined;
+            const detail = error?.stack || String(e);
             logger.error(
-                `Meta synchronization: Could not modify content with id ${
-                    draftContent._id
-                } on repoId ${repoId}: ${JSON.stringify(e)}`
+                `Meta synchronization: Could not modify content with id ${draftContent._id} on repoId ${repoId}: ${detail}`
             );
-            return;
         }
     });
 };
