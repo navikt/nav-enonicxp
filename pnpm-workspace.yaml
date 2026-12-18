@@ -24,7 +24,7 @@ catalog:
   '@enonic-types/lib-portal': 7.16.8
   '@enonic-types/lib-project': 7.16.8
   '@enonic-types/lib-repo': 7.16.8
-  '@enonic-types/lib-scheduler': 7.16.8
+  '@enonic-types/lib-scheduler': 8.1.4
   '@enonic-types/lib-schema': 7.16.8
   '@enonic-types/lib-task': 7.16.8
   '@enonic-types/lib-value': 7.16.8
