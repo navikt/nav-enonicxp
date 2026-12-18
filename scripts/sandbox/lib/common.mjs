@@ -359,6 +359,16 @@ export const promptForPassword = async (
 export const getSandboxPath = (homeDirectory, sandbox) =>
     join(homeDirectory, '.enonic', 'sandboxes', sandbox);
 
+// Anything but y or yes keeps the default, which is no.
+export const promptForConfirmation = async (
+    question,
+    { input = process.stdin, output = process.stderr, readLine = readTerminalLine } = {}
+) => {
+    assertInteractiveTerminal('Confirmation requires an interactive terminal', input, output);
+    const answer = await readLine(`${question} [y/N] `, { input, output });
+    return /^y(es)?$/i.test(answer.trim());
+};
+
 export const readRunningSandbox = (homeDirectory) => {
     const cliStatePath = join(homeDirectory, '.enonic', '.enonic');
     if (!existsSync(cliStatePath)) {

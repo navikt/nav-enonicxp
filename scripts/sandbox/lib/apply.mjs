@@ -332,11 +332,13 @@ export const importCuratedBundle = async ({
     files,
     postAction,
     importNative,
+    allowLocalRestructure = false,
     reportProgress = console.log,
     reportCounter = writeProgress,
 }) => {
     try {
         const metadataGroups = loadCuratedExpectations(manifest, files);
+        const renamedOccupants = [];
         if (manifest.scope !== 'page') {
             reportProgress('Configuring target login and projects');
             await postAction({ action: 'configure-login' });
@@ -353,14 +355,23 @@ export const importCuratedBundle = async ({
                 action: 'prepare-project-import',
                 repository: entry.repoId,
                 branch: entry.sourceBranch,
+                allowLocalRestructure,
                 entries: manifest.entries.filter(
                     ({ repoId, branches }) =>
                         repoId === entry.repoId && branches.includes(entry.sourceBranch)
                 ),
             });
             const deferredRelocations = preparation.deferredRelocations;
+            const branchRenamedOccupants = preparation.renamedOccupants ?? [];
             if (
                 !Array.isArray(deferredRelocations) ||
+                !Array.isArray(branchRenamedOccupants) ||
+                branchRenamedOccupants.some(
+                    (occupant) =>
+                        typeof occupant.contentId !== 'string' ||
+                        typeof occupant.oldPath !== 'string' ||
+                        typeof occupant.newName !== 'string'
+                ) ||
                 deferredRelocations.some(
                     (id) =>
                         !manifest.entries.some(
@@ -371,8 +382,9 @@ export const importCuratedBundle = async ({
                         )
                 )
             ) {
-                throw new Error('Target returned invalid deferred relocation identities');
+                throw new Error('Target returned invalid relocation results');
             }
+            renamedOccupants.push(...branchRenamedOccupants);
             files.stage(entry.exportName);
             await importNative(entry, deferredRelocations);
             await postAction({
@@ -430,7 +442,14 @@ export const importCuratedBundle = async ({
                 repository,
             });
             reportProgress(
-                `Published ${result.published} inherited nodes${result.failed > 0 ? `, ${result.failed} failed (see XP log)` : ''}`
+                `Published ${result.published} inherited nodes${result.moved > 0 ? `, moved ${result.moved} to their new path` : ''}${result.failed > 0 ? `, ${result.failed} failed (see XP log)` : ''}`
+            );
+        }
+        if (renamedOccupants.length > 0) {
+            reportProgress(
+                `Moved ${renamedOccupants.length} local nodes out of the way:\n${renamedOccupants
+                    .map(({ oldPath, newName }) => `${oldPath} → ${newName}`)
+                    .join('\n')}`
             );
         }
     } finally {
@@ -438,7 +457,13 @@ export const importCuratedBundle = async ({
     }
 };
 
-export const applyCuratedImport = async ({ manifest, exportDirectory, sandbox, auth }) => {
+export const applyCuratedImport = async ({
+    manifest,
+    exportDirectory,
+    sandbox,
+    auth,
+    allowLocalRestructure = false,
+}) => {
     const sessionCookie = await verifyLocalImportTarget({
         sandbox,
         auth,
@@ -462,6 +487,7 @@ export const applyCuratedImport = async ({ manifest, exportDirectory, sandbox, a
             manifest,
             nativeExports,
             files,
+            allowLocalRestructure,
             postAction: (body) =>
                 postImportAction(sessionCookie, sandbox, { scope: manifest.scope, ...body }),
             importNative: (entry, deferred) => importNativeExport(entry, auth, sandbox, deferred),
