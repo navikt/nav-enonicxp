@@ -87,10 +87,16 @@ export const oversiktDataCallback: CreationCallback = (context, params) => {
         resolve: () => {
             const contentId = getGuillotineContentQueryBaseContentId();
             if (!contentId) {
-                const context = contextLib.get();
-                logger.error(
-                    `No contentId provided for overview-page resolver: ${JSON.stringify(context)}`
-                );
+                const { branch, repository } = contextLib.get();
+                const message = `No contentId provided for oversikt itemList resolver (branch: ${branch}, repository: ${repository})`;
+
+                // This can sometimes trigger when the editor is working on oversiktsside, so just log warning for tracability.
+                if (branch === 'master') {
+                    logger.error(message);
+                } else {
+                    logger.warning(message);
+                }
+
                 return [];
             }
 
