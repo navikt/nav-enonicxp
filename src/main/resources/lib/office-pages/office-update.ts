@@ -1,7 +1,6 @@
 import * as contentLib from '/lib/xp/content';
 import { Content } from '/lib/xp/content';
 import { HttpRequestParams, request } from '/lib/http-client';
-import { Workflow } from '@enonic-types/core';
 import * as commonLib from '/lib/xp/common';
 import { isDraftAndMasterSameVersion } from '../repos/repo-utils';
 import { OfficePage as OfficePageData } from '@xp-types/site/content-types/office-page';
@@ -112,17 +111,12 @@ const norgRequest = <T>(requestConfig: HttpRequestParams): T[] | null => {
     }
 };
 
-const forceReadyStateIfLocal = (existingOfficePage: Content<OfficePageDescriptor>) => {
-    if (existingOfficePage.data.officeNorgData?.data?.type !== OfficeTypes.LOKAL) {
-        return null;
-    }
-    // If the updatable office is LOKAL (lokalkontor), we want to force publish it.
-    // setting state: 'READY' is the first step to allow this.
-    return {
-        workflow: {
-            state: 'READY' as Workflow['state'],
-        },
-    };
+// On XP 8, modify sets the workflow to IN_PROGRESS, and publishing requires READY
+const setReadyForPublish = (contentId: string) => {
+    contentLib.updateWorkflow({
+        key: contentId,
+        editor: (workflow) => ({ ...workflow, state: 'READY' }),
+    });
 };
 
 const localOfficeAdapter = (officeData: OfficeRawNORGData): ImportedOfficeNorgData => ({
@@ -393,7 +387,6 @@ const updateOfficePageIfChanged = (
                     officeData: newOfficeData,
                     checksum: newChecksum,
                 }),
-                ...forceReadyStateIfLocal(existingOfficePage),
             }),
             requireValid: false,
         });
@@ -404,6 +397,10 @@ const updateOfficePageIfChanged = (
         const shouldPublish =
             officeTypesToForcePublish.has(newOfficeData.type as OfficeTypes) ||
             (isUpToDateWithMaster && allOutboundsArePublished);
+
+        if (shouldPublish) {
+            setReadyForPublish(existingOfficePage._id);
+        }
 
         return shouldPublish;
     } catch (e) {

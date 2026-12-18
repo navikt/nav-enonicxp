@@ -7,6 +7,7 @@ import {
 } from '@navno-app/lib/office-pages/office-update';
 import { OfficeRawNORGData } from '@navno-app/lib/office-pages/office-raw-norg-data';
 import { OfficeTypes } from '@navno-app/lib/office-pages/types';
+import { isDraftAndMasterSameVersion } from '@navno-app/lib/repos/repo-utils';
 
 jest.mock('/lib/http-client', () => ({
     request: jest.fn(),
@@ -30,10 +31,18 @@ jest.mock('/lib/xp/content', () => ({
     move: jest.fn(),
     publish: jest.fn(),
     unpublish: jest.fn(),
+    updateWorkflow: jest.fn(),
+}));
+
+jest.mock('../../../../../src/main/resources/lib/repos/repo-utils', () => ({
+    isDraftAndMasterSameVersion: jest.fn(() => true),
 }));
 
 const requestMock = request as jest.MockedFunction<typeof request>;
 const contentMock = contentLib as jest.Mocked<typeof contentLib>;
+const isDraftAndMasterSameVersionMock = isDraftAndMasterSameVersion as jest.MockedFunction<
+    typeof isDraftAndMasterSameVersion
+>;
 
 const httpResponse = (body: string): ReturnType<typeof request> =>
     ({ status: 200, body }) as ReturnType<typeof request>;
@@ -72,6 +81,7 @@ describe('Office update', () => {
         jest.clearAllMocks();
         contentMock.publish.mockReturnValue({ failedContents: [] } as never);
         contentMock.getOutboundDependencies.mockReturnValue([] as never);
+        isDraftAndMasterSameVersionMock.mockReturnValue(true);
     });
 
     test('preserves editorial fields when merging imported office data', () => {
@@ -307,4 +317,46 @@ describe('Office update', () => {
         expect(contentMock.delete).not.toHaveBeenCalled();
         expect(contentMock.publish).not.toHaveBeenCalled();
     });
+
+    test.each([
+        [OfficeTypes.LOKAL, false, 1],
+        [OfficeTypes.HMS, true, 1],
+        [OfficeTypes.HMS, false, 0],
+    ])(
+        'sets the workflow to READY after updating a %s office when it will be published (up to date with master: %s)',
+        (type, isUpToDateWithMaster, expectedCalls) => {
+            const existingOffice = officePage('office', '1001', type);
+
+            contentMock.getChildren
+                .mockReturnValueOnce({ hits: [existingOffice] } as never)
+                .mockReturnValueOnce({ hits: [] } as never);
+            contentMock.get.mockReturnValue(null);
+            isDraftAndMasterSameVersionMock.mockReturnValue(isUpToDateWithMaster);
+
+            processAllOffices([{ enhetNr: '1001', navn: 'New name', type } as never]);
+
+            expect(contentMock.modify).toHaveBeenCalledTimes(1);
+            expect(contentMock.updateWorkflow).toHaveBeenCalledTimes(expectedCalls);
+            const officePublishCallIndex = contentMock.publish.mock.calls.findIndex(([params]) =>
+                params.keys.includes('office')
+            );
+            expect(officePublishCallIndex >= 0).toBe(expectedCalls > 0);
+
+            if (expectedCalls > 0) {
+                const { key, editor } = contentMock.updateWorkflow.mock.calls[0][0];
+                expect(key).toBe('office');
+                const source = existingOffice as never;
+                expect(editor({ source, state: 'IN_PROGRESS' })).toEqual({
+                    source,
+                    state: 'READY',
+                });
+                expect(contentMock.modify.mock.invocationCallOrder[0]).toBeLessThan(
+                    contentMock.updateWorkflow.mock.invocationCallOrder[0]
+                );
+                expect(contentMock.updateWorkflow.mock.invocationCallOrder[0]).toBeLessThan(
+                    contentMock.publish.mock.invocationCallOrder[officePublishCallIndex]
+                );
+            }
+        }
+    );
 });
