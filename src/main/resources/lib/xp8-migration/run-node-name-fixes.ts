@@ -225,7 +225,7 @@ const sumPerBranch = (results: RepoBranchResult[]) =>
     );
 
 const formatPublicRenames = (publicRenames: Record<string, string>) => {
-    const paths = Object.keys(publicRenames).sort();
+    const paths = Object.keys(publicRenames).sort((a, b) => a.localeCompare(b));
     if (paths.length === 0) {
         return [];
     }

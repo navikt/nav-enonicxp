@@ -293,7 +293,7 @@ export const formatSkippedPushes = (skippedPushes: string[]) => {
         acc[path] = (acc[path] ?? 0) + 1;
         return acc;
     }, {});
-    const paths = Object.keys(countPerPath).sort();
+    const paths = Object.keys(countPerPath).sort((a, b) => a.localeCompare(b));
 
     return [
         `Ikke publisert, vises som endret i Content Studio (${skippedPushes.length} noder i ${paths.length} stier, se loggen for repo):`,
