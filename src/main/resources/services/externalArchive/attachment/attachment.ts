@@ -1,8 +1,30 @@
 import { Request, Response } from '@enonic-types/core';
+import { ByteSource } from '/lib/xp/node';
 import { getLayersData, isValidLocale } from '../../../lib/localization/layers-data';
 import { getRepoConnection } from '../../../lib/repos/repo-utils';
 import { isContentAwaitingPrepublish } from '../../../lib/utils/content-utils';
 import { ContentNode } from '../../../types/content-types/content-config';
+import { runInContext } from '../../../lib/context/run-in-context';
+import { logger } from '../../../lib/utils/logging';
+
+type VersionBinaryReader = {
+    readBinary: (nodeId: string, versionId: string, binaryReference: string) => ByteSource | null;
+};
+
+// lib-node's getBinary has no version parameter in XP 7. It reads the binary from the node as it is now, which
+// gives the current file for an older version. The Java bean reads it from the requested version.
+const getVersionBinary = (
+    repoId: string,
+    nodeId: string,
+    versionId: string,
+    binaryReference: string
+) =>
+    runInContext({ repository: repoId, branch: 'draft', asAdmin: true }, () => {
+        const reader = __.newBean(
+            'no.nav.navno.externalarchive.VersionBinaryReader'
+        ) as VersionBinaryReader;
+        return reader.readBinary(nodeId, versionId, binaryReference);
+    });
 
 // Note: This assumes a content will only have 0 or 1 attachments.
 // A content could have multiple attachments, if we used the AttachmentUploader input type in any of our content types.
@@ -32,9 +54,10 @@ export const externalArchiveAttachmentService = (req: Request): Response => {
         };
     }
 
+    const repoId = getLayersData().localeToRepoIdMap[locale];
     const repo = getRepoConnection({
         branch: 'draft',
-        repoId: getLayersData().localeToRepoIdMap[locale],
+        repoId,
         asAdmin: true,
     });
 
@@ -61,7 +84,22 @@ export const externalArchiveAttachmentService = (req: Request): Response => {
         };
     }
 
-    const binary = repo.getBinary({ key: id, binaryReference: attachment.binary });
+    let binary: ByteSource | null;
+    try {
+        binary = getVersionBinary(repoId, content._id, versionId, attachment.binary);
+    } catch (e) {
+        // For example when the blob store doesn't have the bytes of this version. Without the catch, XP answers
+        // with the error page of the site, and the reason is only in the log.
+        logger.error(`Failed to read binary from ${id}/${locale}/${versionId}: ${e}`);
+        return {
+            status: 500,
+            contentType: 'application/json',
+            body: {
+                msg: `Failed to read binary from ${id}/${locale}/${versionId}: ${e}`,
+            },
+        };
+    }
+
     if (!binary) {
         return {
             status: 500,
