@@ -11,13 +11,21 @@ type TestVersion = {
     publishFrom?: string;
     unpublishedTime?: string;
     modifiedTime?: string;
+    type?: string;
 };
 
 // As externalArchive/content passes them: newest first, with unpublishedTime set if unpublished
 const getVersionIds = (versions: TestVersion[]) =>
     getVersionsForExternalArchive(
         versions.map(
-            ({ versionId, savedAt, publishFrom, unpublishedTime, modifiedTime = savedAt }) =>
+            ({
+                versionId,
+                savedAt,
+                publishFrom,
+                unpublishedTime,
+                modifiedTime = savedAt,
+                type = 'no.nav.navno:dynamic-page',
+            }) =>
                 ({
                     versionId,
                     nodeId: 'content-id',
@@ -27,7 +35,7 @@ const getVersionIds = (versions: TestVersion[]) =>
                     locale: 'no',
                     displayName: 'Side',
                     modifiedTime,
-                    type: 'no.nav.navno:dynamic-page',
+                    type,
                     publishFromTime: publishFrom,
                     unpublishedTime,
                     // As enrichVersionReference sets it, since unpublishing removes publish.from
@@ -178,6 +186,21 @@ describe('getVersionsForExternalArchive', () => {
                 published,
             ])
         ).toEqual(['published']);
+    });
+
+    test('shows a version with a new content type, also with the same modifiedTime', () => {
+        expect(
+            getVersionIds([
+                {
+                    versionId: 'new-type',
+                    savedAt: '2024-03-02T10:00:00Z',
+                    publishFrom: published.publishFrom,
+                    modifiedTime: published.savedAt,
+                    type: 'no.nav.navno:generic-page',
+                },
+                published,
+            ])
+        ).toEqual(['new-type', 'published']);
     });
 
     // Published, unpublished, edited, scheduled for 15:00, unpublished and published at 14:05
