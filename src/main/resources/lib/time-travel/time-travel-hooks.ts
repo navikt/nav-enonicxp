@@ -14,9 +14,15 @@ import { logger } from '../utils/logging';
 import { contentLibGetStandard, nodeLibConnectStandard } from './standard-functions';
 import { getTimeTravelContext } from './run-with-time-travel';
 import { getContentNodeKey } from '../utils/content-utils';
-import { NAVNO_NODE_ROOT_PATH } from '../constants';
+import { CONTENT_ROOT_REPO_ID, NAVNO_NODE_ROOT_PATH } from '../constants';
 
 let timeTravelHooksEnabled = false;
+
+// Inherited content has its version history in the root layer. If a locale layer has no version from the requested
+// time, the content was inherited then, also if it has been unpublished or localized since.
+const getRequestedVersion = (params: Parameters<typeof getContentVersionFromTime>[0]) =>
+    getContentVersionFromTime(params) ??
+    getContentVersionFromTime({ ...params, repoId: CONTENT_ROOT_REPO_ID });
 
 // This function will hook content retrieval functions to retrieve data from
 // the version at the requested timestamp. Only calls made with time travel
@@ -63,7 +69,7 @@ export const hookLibsWithTimeTravel = () => {
             timeTravelBaseContentKey,
         } = timeTravelContext;
 
-        const requestedVersion = getContentVersionFromTime({
+        const requestedVersion = getRequestedVersion({
             nodeKey: getContentNodeKey(key),
             repoId: timeTravelRepoId,
             branch: timeTravelBranch,
@@ -122,7 +128,7 @@ export const hookLibsWithTimeTravel = () => {
         };
 
         const getNode = (nodeKey: string) => {
-            const requestedVersion = getContentVersionFromTime({
+            const requestedVersion = getRequestedVersion({
                 nodeKey,
                 repoId: timeTravelRepoId,
                 branch: timeTravelBranch,
@@ -142,10 +148,19 @@ export const hookLibsWithTimeTravel = () => {
                 return repoGet(nodeKey);
             }
 
-            return repoGet({
+            const versionKey = {
                 key: requestedVersion.nodeId,
                 versionId: requestedVersion.versionId,
-            });
+            };
+
+            if (requestedVersion.repoId !== timeTravelRepoId) {
+                return nodeLibConnectStandard({
+                    ...connectArgs,
+                    repoId: requestedVersion.repoId,
+                }).get(versionKey);
+            }
+
+            return repoGet(versionKey);
         };
 
         repoConnection.get = function (getArgs) {
