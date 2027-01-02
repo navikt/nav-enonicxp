@@ -151,6 +151,10 @@ export const getVersionsForExternalArchive = (
             return true;
         }
 
+        if (olderVersion && olderVersion.type !== version.type) {
+            return true;
+        }
+
         return filterNonModifiedVersions(version, index, publicVersionsArray);
     });
 };
